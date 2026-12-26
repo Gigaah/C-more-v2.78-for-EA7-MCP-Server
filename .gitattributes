@@ -1,0 +1,15 @@
+# Default to automatic text normalization with LF in repo
+* text=auto
+
+# Windows batch, PowerShell, and release notes MUST preserve CRLF line endings
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+dist/*.txt text eol=crlf
+START_HERE.txt text eol=crlf
+
+# Python, JSON, TOML, and Markdown use LF
+*.py text eol=lf
+*.toml text eol=lf
+*.json text eol=lf
+*.md text eol=lf

@@ -1,0 +1,26 @@
+========================================================================
+  C-more Programming Software Ver 2.78 SP2 MCP Server - Win11 Quick Start
+========================================================================
+
+HOW TO INSTALL:
+  * Single-file installer: Double-click C-more-2.78SP2-MCP-InstallerV5.1.cmd
+  * Or from extracted folder: Double-click INSTALL.bat
+
+WHAT THE INSTALLER DOES:
+  * Shows all dependency checks and 6 installation stages before starting.
+  * Verifies Windows 11 (64-bit, Build 22000+) and internet / offline cache.
+  * Detects C-more Programming Software Ver 2.78 SP2 (EA-PGM.exe v2.78.2.0),
+    Project Simulator (EA-Run.exe), EA-Recovery.exe, Driver\DEVICE.INI,
+    UAC VirtualStore project directory, and UIPI RUNASADMIN state.
+  * Checks and installs missing Visual C++ Runtime and Python 3.12 (with
+    your permission via winget or python.org).
+  * Builds an isolated Python virtual environment (.venv) with all Windows 11
+    UI Automation packages (pywinauto, pywin32, comtypes, pillow, mcp,
+    pydantic).
+  * Safely merges Antigravity, Claude Desktop, and/or Cursor MCP configs
+    (automatic timestamped backups and UTF-8 JSON without BOM) without
+    disturbing existing servers such as domore-designer-brx.
+  * Runs a live MCP stdio handshake self-test verifying all 41 tools,
+    4 resources, and 3 prompts, and prints your final readiness scorecard.
+
+Full documentation: see README.md

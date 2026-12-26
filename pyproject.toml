@@ -1,0 +1,61 @@
+[build-system]
+requires = ["hatchling>=1.25.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "cmore-programmer-mcp"
+version = "5.1.0"
+description = "Windows 11 MCP Server for AutomationDirect C-more Programming Software Ver 2.78 SP2 (Hybrid CSV/Tag Database Engine + Do-more PLC Tag Bridge + Windows 11 HiDPI UIA/Win32 Automation + Project Simulator)."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+authors = [
+    { name = "C-more Programmer MCP Contributors" }
+]
+keywords = [
+    "mcp",
+    "hmi",
+    "c-more",
+    "ea7",
+    "automationdirect",
+    "do-more",
+    "brx",
+    "industrial-automation",
+    "windows",
+]
+dependencies = [
+    "mcp>=1.12.0,<2.0.0",
+    "pydantic>=2.0.0",
+    "pillow>=10.0.0",
+    "pywinauto>=0.6.8; sys_platform == 'win32'",
+    "pywin32>=306; sys_platform == 'win32'",
+    "comtypes>=1.4.0; sys_platform == 'win32'",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0",
+    "pytest-asyncio>=0.24.0",
+    "ruff>=0.6.0",
+]
+
+[project.scripts]
+cmore-programmer-mcp = "cmore_programmer_mcp.server:main"
+cmore-mcp-doctor = "cmore_programmer_mcp.doctor:main"
+cmore-mcp-verify = "cmore_programmer_mcp.installer_verify:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/cmore_programmer_mcp"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B"]
+ignore = ["E501"]

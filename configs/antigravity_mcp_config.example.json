@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "cmore-programmer": {
+      "command": "%LOCALAPPDATA%\\C-more-Programmer-MCP\\.venv\\Scripts\\python.exe",
+      "args": ["-m", "cmore_programmer_mcp.server"],
+      "env": {
+        "CMORE_REQUIRE_CONFIRM": "true",
+        "CMORE_AUTO_BACKUP": "true",
+        "BRX_PLC_IP": "192.168.1.100"
+      }
+    }
+  }
+}
