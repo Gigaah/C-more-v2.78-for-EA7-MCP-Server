@@ -1,6 +1,6 @@
-"""Windows 11 UI Automation (UIA) + Win32 + Borland VCL engine for C-more Programming Software Ver 2.78 SP2 (V6.0).
+"""Windows 11 UI Automation (UIA) + Win32 + Borland VCL engine for C-more Programming Software Ver 2.78 SP2 (V6.1).
 
-V6.0 Architecture (Verified on EA-PGM.exe 2.78.2.0 & EA-Run.exe 2.78.2.0 at 4K@250% DPI):
+V6.1 Architecture (Verified on EA-PGM.exe 2.78.2.0 & EA-Run.exe 2.78.2.0 at 4K@250% DPI):
 - Per-Monitor V2 DPI awareness (SetProcessDpiAwarenessContext(-4))
 - Private WinDLL('user32') / WinDLL('kernel32') handles with 64-bit signed SendMessageTimeoutW (SMTO_ABORTIFHUNG)
 - Cross-process WM_GETTEXTLENGTH + WM_GETTEXT readback in _get_hwnd_text() for Borland VCL TEdit/TTntEdit/TComboBox
@@ -469,7 +469,7 @@ class _HwndCtrl:
 
 
 class WindowsUIABackend(UIABackend):
-    """Production Windows 11 UIA + Win32 + Borland VCL implementation for C-more Ver 2.78 SP2 (V6.0)."""
+    """Production Windows 11 UIA + Win32 + Borland VCL implementation for C-more Ver 2.78 SP2 (V6.1)."""
 
     WM_CLOSE = 0x0010
     WM_SETTEXT = 0x000C
@@ -1541,6 +1541,85 @@ class WindowsUIABackend(UIABackend):
         finally:
             k32.CloseHandle(hp)
 
+    def get_win32_listview_subitem_screen_center(
+        self,
+        lv_hwnd: int,
+        pid: int,
+        item_index: int,
+        subitem_index: int = 0,
+    ) -> tuple[int, int] | None:
+        """Scroll item_index into view and return physical screen (cx, cy) of subitem_index via LVM_GETSUBITEMRECT."""
+        if subitem_index <= 0:
+            return self.get_win32_listview_item_screen_center(lv_hwnd, pid, item_index)
+        if not self._user32 or not self._kernel32 or not lv_hwnd or not pid:
+            return None
+        self._send_msg_timeout(int(lv_hwnd), self.LVM_ENSUREVISIBLE, int(item_index), 0)
+        time.sleep(0.05)
+
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.OpenProcess.argtypes = [ctypes.c_uint32, ctypes.c_bool, ctypes.c_uint32]
+        k32.OpenProcess.restype = ctypes.c_void_p
+        k32.VirtualAllocEx.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_uint32, ctypes.c_uint32]
+        k32.VirtualAllocEx.restype = ctypes.c_void_p
+        k32.VirtualFreeEx.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_uint32]
+        k32.ReadProcessMemory.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_void_p,
+            ctypes.c_void_p,
+            ctypes.c_size_t,
+            ctypes.POINTER(ctypes.c_size_t),
+        ]
+        k32.WriteProcessMemory.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_void_p,
+            ctypes.c_void_p,
+            ctypes.c_size_t,
+            ctypes.POINTER(ctypes.c_size_t),
+        ]
+
+        hp = k32.OpenProcess(0x0038, False, int(pid))
+        if not hp:
+            return None
+        try:
+            mem = k32.VirtualAllocEx(hp, None, 64, 0x3000, 0x04)
+            if not mem:
+                return None
+            try:
+                # LVM_GETSUBITEMRECT: top = 1-based subitem index, left = LVIR_BOUNDS (0)
+                rc32 = _RECT32(0, int(subitem_index), 0, 0)
+                nw = ctypes.c_size_t(0)
+                k32.WriteProcessMemory(hp, ctypes.c_void_p(int(mem)), ctypes.byref(rc32), ctypes.sizeof(rc32), ctypes.byref(nw))
+                ok = self._send_msg_timeout(int(lv_hwnd), self.LVM_GETSUBITEMRECT, int(item_index), int(mem))
+                if ok <= 0:
+                    return self.get_win32_listview_item_screen_center(lv_hwnd, pid, item_index)
+                out_rc = _RECT32()
+                nr = ctypes.c_size_t(0)
+                k32.ReadProcessMemory(hp, ctypes.c_void_p(int(mem)), ctypes.byref(out_rc), ctypes.sizeof(out_rc), ctypes.byref(nr))
+                if out_rc.right <= out_rc.left:
+                    return self.get_win32_listview_item_screen_center(lv_hwnd, pid, item_index)
+                scale = self.get_window_dpi_scale(int(lv_hwnd))
+                cx_logical = (out_rc.left + out_rc.right) // 2
+                cy_logical = (out_rc.top + out_rc.bottom) // 2
+                pt = _POINT(cx_logical, cy_logical)
+                if scale <= 1.01 and self._user32.ClientToScreen(int(lv_hwnd), ctypes.byref(pt)):
+                    return (int(pt.x), int(pt.y))
+                lv_win_rc = _RECT()
+                lv_cli_rc = _RECT()
+                self._user32.GetWindowRect(int(lv_hwnd), ctypes.byref(lv_win_rc))
+                self._user32.GetClientRect(int(lv_hwnd), ctypes.byref(lv_cli_rc))
+                ww_phys = lv_win_rc.right - lv_win_rc.left
+                cw_raw = lv_cli_rc.right - lv_cli_rc.left
+                cw_phys = int(round(cw_raw * scale)) if (scale > 1.05 and cw_raw * scale <= ww_phys + 12) else cw_raw
+                border_px = max(0, (ww_phys - cw_phys) // 2)
+                return (
+                    int(round(lv_win_rc.left + border_px + cx_logical * scale)),
+                    int(round(lv_win_rc.top + border_px + cy_logical * scale)),
+                )
+            finally:
+                k32.VirtualFreeEx(hp, ctypes.c_void_p(int(mem)), 0, 0x8000)
+        finally:
+            k32.CloseHandle(hp)
+
     def ensure_listview_item_visible(
         self,
         lv_handle: int,
@@ -2483,10 +2562,11 @@ class WindowsUIABackend(UIABackend):
                 and c.enabled
                 and "combobox" in c.class_name.lower()
                 and (c.rect.right - c.rect.left) >= min_combo_w
-                # Exclude non-tag combos like cmbJustify ('Leading Zeros'), cmbKeyPad ('Keypad_...'), cmbPanelLanguage ('Language 1')
+                # Exclude non-tag combos like cmbJustify ('Leading Zeros'), cmbKeyPad ('Keypad_...'), cmbPanelLanguage ('1 - English' / 'Language 1')
                 and self._send_msg_timeout(c.hwnd, self.CB_FINDSTRING, -1, "Leading ") < 0
                 and self._send_msg_timeout(c.hwnd, self.CB_FINDSTRING, -1, "Keypad") < 0
                 and self._send_msg_timeout(c.hwnd, self.CB_FINDSTRING, -1, "Language ") < 0
+                and self._send_msg_timeout(c.hwnd, self.CB_FINDSTRING, -1, "1 - ") < 0
             ]
             combos.sort(key=lambda c: (c.rect.top // 14, c.rect.left))
             return combos
@@ -2812,17 +2892,42 @@ class WindowsUIABackend(UIABackend):
                             applied.append(f"{prop_key}:{want}")
                         break
 
-        # 10. Set Language (50254): cmbPanelLanguage ('Language 1' .. 'Language 9')
+        # 10. Set Language (50254, TfrmSetLanguage): cmbPanelLanguage ('1 - English', '2 - Spanish', .. '9 - Language 9')
         lang_slot = spec.get("language_number") if spec.get("language_number") is not None else spec.get("language_slot")
         if ("set language" in otype_low or dlg_cls == "TfrmSetLanguage") and lang_slot is not None:
             lnum = int(lang_slot)
-            for c in all_ctrls:
-                if _in_general(c) and "combo" in c.class_name.lower():
-                    if self._send_msg_timeout(c.hwnd, self.CB_FINDSTRING, -1, "Language") >= 0:
-                        if self._select_combo_hwnd_text(c.hwnd, f"Language {lnum}") < 0:
-                            self._send_msg_timeout(c.hwnd, self.CB_SETCURSEL, max(0, lnum - 1), 0)
-                        applied.append(f"language_number:{lnum}")
-                        break
+            lang_combos = sorted(
+                [
+                    c
+                    for c in all_ctrls
+                    if _in_general(c)
+                    and c.enabled
+                    and "combo" in c.class_name.lower()
+                    and (
+                        self._send_msg_timeout(c.hwnd, self.CB_FINDSTRING, -1, "1 -") >= 0
+                        or self._send_msg_timeout(c.hwnd, self.CB_FINDSTRING, -1, "Language") >= 0
+                        or (c.rect.right - c.rect.left) >= min_combo_w
+                    )
+                ],
+                key=lambda c: c.rect.top,
+            )
+            if lang_combos:
+                lcb = lang_combos[0]
+                if (
+                    self._select_combo_hwnd_text(lcb.hwnd, f"{lnum} -") < 0
+                    and self._select_combo_hwnd_text(lcb.hwnd, f"Language {lnum}") < 0
+                ):
+                    idx0 = max(0, lnum - 1)
+                    self._send_msg_timeout(lcb.hwnd, self.CB_SETCURSEL, idx0, 0)
+                    p_lcb = int(self._user32.GetParent(lcb.hwnd) or dh)
+                    cid_lcb = int(self._user32.GetDlgCtrlID(lcb.hwnd) or 0)
+                    self._send_msg_timeout(
+                        p_lcb,
+                        self.WM_COMMAND,
+                        ((self.CBN_SELCHANGE & 0xFFFF) << 16) | (cid_lcb & 0xFFFF),
+                        lcb.hwnd,
+                    )
+                applied.append(f"language_number:{lnum}")
 
         # 11. Show Popup Window / Popup Window Frame (50242): popup_screen, modal, title_text, trigger_tag
         if "popup window" in otype_low or dlg_cls == "TfrmShowPopupWindow":
@@ -3222,16 +3327,78 @@ class WindowsUIABackend(UIABackend):
                     want_trend_log = True
             if isinstance(pens_list, list) and pens_list and self._switch_vcl_tab(dh, "Pen"):
                 gen_left, label_frame_rects, num_digits_box, outline_box = _refresh_tab_geometry()
-                # Check if Pen tab uses inline tag combos or 'Add' -> TfrmAddPen subdialog
-                pen_combos = _get_wide_tag_combos()
-                if pen_combos:
+                # Enumerate all 16 cmbTag1Name..cmbTag16Name wide combos sorted top-to-bottom (including initially disabled rows 2..16!)
+                all_pen_combos = sorted(
+                    [
+                        c
+                        for c in self._enum_hwnd_controls(dh, visible_only=True)
+                        if _in_general(c)
+                        and not _in_fra_label(c)
+                        and "combobox" in c.class_name.lower()
+                        and (c.rect.right - c.rect.left) >= min_combo_w
+                    ],
+                    key=lambda c: c.rect.top,
+                )
+                if all_pen_combos:
                     for p_idx, pen in enumerate(pens_list[:16]):
-                        p_tag = pen if isinstance(pen, str) else str(pen.get("tag_name", pen.get("tag", "")))
-                        if p_tag and p_idx < len(pen_combos):
-                            _set_or_select_tag_combo(pen_combos[p_idx], p_tag, force_numeric=True)
-                            applied.append(f"pen[{p_idx + 1}].tag:{p_tag}")
+                        p_tag = (pen if isinstance(pen, str) else str(pen.get("tag_name", pen.get("tag", "")))).strip()
+                        p_leg = None if isinstance(pen, str) else (pen.get("legend") if pen.get("legend") is not None else pen.get("label"))
+                        p_col = None if isinstance(pen, str) else resolve_cmore_color_index(
+                            pen.get("color") if pen.get("color") is not None else pen.get("line_color")
+                        )
+                        if not p_tag or p_idx >= len(all_pen_combos):
+                            continue
+                        cb_pen = all_pen_combos[p_idx]
+                        if not self._user32.IsWindowEnabled(cb_pen.hwnd):
+                            pwa_send_keys("{TAB}", pause=0.01)
+                            en_dl = time.time() + 0.30
+                            while time.time() < en_dl and not self._user32.IsWindowEnabled(cb_pen.hwnd):
+                                time.sleep(0.025)
+                        # Focus cb_pen first so Delphi PenTagComboBoxEnter populates cb_pen.Items lazily!
+                        cb_cx = cb_pen.rect.left + max(18, (cb_pen.rect.right - cb_pen.rect.left) // 3)
+                        cb_cy = (cb_pen.rect.top + cb_pen.rect.bottom) // 2
+                        self.click_screen(cb_cx, cb_cy)
+                        time.sleep(0.05)
+                        if self._select_combo_hwnd_text(cb_pen.hwnd, p_tag) >= 0:
+                            # Send TAB so PenTagComboBoxExit commits Pen_(p_idx+1) and enables cmbTag_(p_idx+2)Name & edtText_(p_idx+1)!
+                            pwa_send_keys("{TAB}", pause=0.01)
                             time.sleep(0.05)
-                            pen_combos = _get_wide_tag_combos()
+                        else:
+                            _type_into_box(cb_pen, p_tag, send_tab=True, left_third=True)
+                            _resolve_tag_db_add_popup(expect_string=False, force_numeric=True, max_wait=0.18)
+                            time.sleep(0.05)
+                        applied.append(f"pen[{p_idx + 1}].tag:{p_tag}")
+                        if p_leg is not None or p_col is not None:
+                            row_ctrls = self._enum_hwnd_controls(dh, visible_only=True)
+                            if p_leg is not None:
+                                leg_ed = next(
+                                    (
+                                        c
+                                        for c in row_ctrls
+                                        if c.enabled
+                                        and c.class_name in ("TTntEdit.UnicodeClass", "TEdit")
+                                        and c.rect.left > cb_pen.rect.right
+                                        and abs(c.rect.top - cb_pen.rect.top) <= 24
+                                    ),
+                                    None,
+                                )
+                                if leg_ed is not None:
+                                    self._set_vcl_edit_text(leg_ed, str(p_leg))
+                                    applied.append(f"pen[{p_idx + 1}].legend:{p_leg}")
+                            if p_col is not None:
+                                col_pnl = next(
+                                    (
+                                        c
+                                        for c in row_ctrls
+                                        if c.class_name == "TPanel"
+                                        and c.text.strip() == "..."
+                                        and c.rect.left > cb_pen.rect.right
+                                        and abs(c.rect.top - cb_pen.rect.top) <= 24
+                                    ),
+                                    None,
+                                )
+                                if col_pnl is not None:
+                                    _click_swatch_panel(col_pnl, p_col, f"pen[{p_idx + 1}].color")
                 else:
                     for p_idx, pen in enumerate(pens_list[:16], start=1):
                         p_tag = pen if isinstance(pen, str) else str(pen.get("tag_name", pen.get("tag", "")))
@@ -3489,6 +3656,7 @@ class WindowsUIABackend(UIABackend):
                         or self._send_msg_timeout(c.hwnd, self.CB_FINDSTRING, -1, "Leading ") >= 0
                         or self._send_msg_timeout(c.hwnd, self.CB_FINDSTRING, -1, "Keypad") >= 0
                         or self._send_msg_timeout(c.hwnd, self.CB_FINDSTRING, -1, "Language ") >= 0
+                        or self._send_msg_timeout(c.hwnd, self.CB_FINDSTRING, -1, "1 - ") >= 0
                     )
                     if ("popup window" in title_low or dlg_cls == "TfrmShowPopupWindow") and cur_tab.lower() == "general" and cb_idx == 0:
                         combos["ScreenNumber"] = cval
@@ -3677,14 +3845,16 @@ class WindowsUIABackend(UIABackend):
             return None
 
     def close_floating_property_panes(self, main_handle: int, pid: int) -> list[str]:
-        """Close floating 'Property List' / 'Property' panes in <1 ms via Win32 HWNDs so Navigation is uncovered."""
+        """Close floating 'Property List' / 'Property' panes via Win32 HWNDs and wait until hidden so canvas & Navigation are uncovered."""
         closed: list[str] = []
         if not self._user32:
             return closed
+        hwnds_closed: list[int] = []
         for ttl in ("Property List", "Property"):
             h = self._find_pid_top_hwnd(pid, title=ttl)
             if h:
                 self.close_window(h)
+                hwnds_closed.append(int(h))
                 closed.append(ttl)
         if main_handle:
             for ch_h, ch_cls, _cid in self._enum_child_hwnds(main_handle):
@@ -3692,9 +3862,15 @@ class WindowsUIABackend(UIABackend):
                     nm = self._get_hwnd_text(ch_h).strip()
                     if nm in ("Property List", "Property"):
                         self.close_window(ch_h)
+                        hwnds_closed.append(int(ch_h))
                         closed.append(nm)
-        if closed:
-            time.sleep(0.08)
+        if hwnds_closed:
+            self._plist_hit_cache.clear()
+            dl = time.time() + 0.35
+            while time.time() < dl:
+                if not any(self._user32.IsWindowVisible(xh) for xh in hwnds_closed):
+                    break
+                time.sleep(0.015)
         return closed
 
     def read_dialog_message_text(self, dialog_handle: int) -> str:
@@ -4079,6 +4255,7 @@ class WindowsUIABackend(UIABackend):
         cid = int(self._user32.GetDlgCtrlID(cb_hwnd) or 0)
         wparam = ((self.CBN_SELCHANGE & 0xFFFF) << 16) | (cid & 0xFFFF)
         self._send_msg_timeout(parent_h, self.WM_COMMAND, wparam, cb_hwnd)
+        self._plist_hit_cache.clear()
         time.sleep(0.08)
         return {"ok": True, "selected": chosen}
 
@@ -4137,11 +4314,10 @@ class WindowsUIABackend(UIABackend):
         cached_pair = self._plist_hit_cache.get(cnt)
         if cached_pair is not None:
             c_anchor, pos_hit = cached_pair
-            if cnt > 20:
-                self._send_msg_timeout(lv_hwnd, self.LVM_ENSUREVISIBLE, 0, 0)
-                if c_anchor > 0:
-                    self._send_msg_timeout(lv_hwnd, self.LVM_ENSUREVISIBLE, int(c_anchor), 0)
-                time.sleep(0.03)
+            self._send_msg_timeout(lv_hwnd, self.LVM_ENSUREVISIBLE, 0, 0)
+            if c_anchor > 0:
+                self._send_msg_timeout(lv_hwnd, self.LVM_ENSUREVISIBLE, int(c_anchor), 0)
+            time.sleep(0.03)
         else:
             pos_hit = _detect_fresh()
 
@@ -4192,18 +4368,16 @@ class WindowsUIABackend(UIABackend):
                             return int(m.group(0))
             return None
 
-        vals_read: list[int | None] = [_read_cell(sy_rows[0])]
-        if vals_read[0] is None:
-            # Refresh cache once if scroll shifted
+        vals_read: list[int | None] = [_read_cell(sy_rows[idx_r]) for idx_r in range(4)]
+        if any(v is None for v in vals_read):
+            # Evict stale scroll/count cache entry and re-detect '[-] Position' header via fresh PrintWindow bitmap
+            pwa_send_keys("{ESC}", pause=0.005)
             cnt = self._send_msg_timeout(lv_hwnd, self.LVM_GETITEMCOUNT, 0, 0)
             self._plist_hit_cache.pop(cnt, None)
             loc2 = self._locate_property_list_position_rows(main_handle, pid)
             if loc2 is not None:
                 plist_hwnd, lv_hwnd, sx, tol_y, sy_rows = loc2
-                vals_read = [_read_cell(sy_rows[0])]
-
-        for idx_r in (1, 2, 3):
-            vals_read.append(_read_cell(sy_rows[idx_r]))
+                vals_read = [_read_cell(sy_rows[idx_r]) for idx_r in range(4)]
         pwa_send_keys("{ESC}", pause=0.005)
 
         if any(v is None for v in vals_read):
@@ -4285,17 +4459,16 @@ class WindowsUIABackend(UIABackend):
             if v_opt is not None:
                 requested.append((idx_r, int(v_opt)))
 
-        first_idx, first_val = requested[0]
-        if not _open_and_write_cell(sy_rows[first_idx], first_val):
-            cnt = self._send_msg_timeout(lv_hwnd, self.LVM_GETITEMCOUNT, 0, 0)
-            self._plist_hit_cache.pop(cnt, None)
-            loc2 = self._locate_property_list_position_rows(main_handle, pid)
-            if loc2 is not None:
-                plist_hwnd, lv_hwnd, sx, tol_y, sy_rows = loc2
-                _open_and_write_cell(sy_rows[first_idx], first_val)
-
-        for idx_r, v_int in requested[1:]:
-            _open_and_write_cell(sy_rows[idx_r], v_int)
+        refreshed_once = False
+        for idx_r, v_int in requested:
+            if not _open_and_write_cell(sy_rows[idx_r], v_int) and not refreshed_once:
+                refreshed_once = True
+                cnt = self._send_msg_timeout(lv_hwnd, self.LVM_GETITEMCOUNT, 0, 0)
+                self._plist_hit_cache.pop(cnt, None)
+                loc2 = self._locate_property_list_position_rows(main_handle, pid)
+                if loc2 is not None:
+                    plist_hwnd, lv_hwnd, sx, tol_y, sy_rows = loc2
+                    _open_and_write_cell(sy_rows[idx_r], v_int)
 
         # Commit last edited row by clicking a different row among 0..3!
         last_idx = requested[-1][0]
@@ -4424,6 +4597,7 @@ class WindowsUIABackend(UIABackend):
                     tags_out.append(
                         {
                             "row_index": idx_t,
+                            "val_col_index": c_val,
                             "tag_name": t_nm,
                             "device": (r[c_dev] if 0 <= c_dev < len(r) else "").strip(),
                             "data_type": (r[c_dt] if 0 <= c_dt < len(r) else "").strip(),
@@ -4460,7 +4634,7 @@ class WindowsUIABackend(UIABackend):
 
         if act == "get_tags":
             filtered = [
-                {k: v for k, v in t.items() if k != "row_index"}
+                {k: v for k, v in t.items() if k not in ("row_index", "val_col_index")}
                 for t in tags_list
                 if not tag_name or tag_name.strip().lower() in t["tag_name"].lower()
             ]
@@ -4492,23 +4666,44 @@ class WindowsUIABackend(UIABackend):
             hit_t = next((t for t in tags_list if t["tag_name"].lower() == tag_name.strip().lower()), None)
             if hit_t is None:
                 return {"ok": False, "error": f"Tag {tag_name!r} not found in Simulation Tag List.", "available": [t["tag_name"] for t in tags_list]}
-            pt_center = self.get_win32_listview_item_screen_center(lv_h, sim_pid, int(hit_t["row_index"]))
-            if pt_center is None:
-                return {"ok": False, "error": f"Could not compute row rect for {tag_name!r}."}
-            self.bring_to_foreground(ctrl.handle)
-            self.click_screen(pt_center[0], pt_center[1], double=True)
-            time.sleep(0.18)
             val_str = str(value).strip()
             dt_low = hit_t["data_type"].lower()
             cur_val_up = hit_t["value"].strip().upper()
             is_disc = "discrete" in dt_low or dt_low == "bit" or cur_val_up in ("ON", "OFF")
-            # Check if double-click opened a Value Edit popup, sibling Edit cid=1007 on ctrl, or inline Edit
+            if is_disc:
+                want_on = val_str.upper() in ("1", "ON", "TRUE")
+                cur_is_on = cur_val_up in ("1", "ON", "TRUE")
+                if cur_is_on == want_on:
+                    return {"ok": True, "action": "set_tag", "tag_name": hit_t["tag_name"], "value": hit_t["value"]}
+
+            val_col = int(hit_t.get("val_col_index", 3))
+            pt_val = self.get_win32_listview_subitem_screen_center(
+                lv_h, sim_pid, int(hit_t["row_index"]), val_col
+            ) or self.get_win32_listview_item_screen_center(lv_h, sim_pid, int(hit_t["row_index"]))
+            if pt_val is None:
+                return {"ok": False, "error": f"Could not compute Value cell rect for {tag_name!r}."}
+            self.bring_to_foreground(ctrl.handle)
+            time.sleep(0.04)
+            self.click_screen(pt_val[0], pt_val[1], double=True)
+            time.sleep(0.18)
+
+            # Check if double-click on Column 3 (Value) opened a popup, sibling Edit cid=1007, or dynamic inline Edit on ctrl/lv_h
             pop_sim = self._find_pid_top_hwnd(
                 sim_pid,
                 class_name="#32770",
                 exclude_hwnds={ctrl.handle} | ({disp.handle} if disp else set()),
             )
             ed_1007 = int(self._user32.GetDlgItem(ctrl.handle, 1007) or 0)
+            inline_ed = next(
+                (
+                    ch_h
+                    for ch_h, ch_cls, ch_cid in self._enum_child_hwnds(ctrl.handle)
+                    if "edit" in ch_cls.lower()
+                    and ch_cid != 1007
+                    and self._user32.IsWindowVisible(ch_h)
+                ),
+                0,
+            )
             if pop_sim:
                 if is_disc:
                     want_on = val_str.upper() in ("1", "ON", "TRUE")
@@ -4537,24 +4732,38 @@ class WindowsUIABackend(UIABackend):
                 if ok_c and self._user32.IsWindowVisible(ok_c) and self._user32.IsWindowEnabled(ok_c):
                     self._user32.PostMessageW(ok_c, self.BM_CLICK, 0, 0)
                 time.sleep(0.18)
-            else:
-                inline_ed = next((ch_h for ch_h, ch_cls, _cid in self._enum_child_hwnds(lv_h) if ch_cls == "Edit" and self._user32.IsWindowVisible(ch_h)), 0)
-                if inline_ed:
-                    self._send_msg_timeout(inline_ed, self.WM_SETTEXT, 0, val_str)
-                    pwa_send_keys("{ENTER}", pause=0.01)
-                    time.sleep(0.15)
-                elif is_disc:
-                    _, _, _, cur_tags = _read_sim_screens_and_tags()
-                    cur_hit = next((t for t in cur_tags if t["tag_name"].lower() == hit_t["tag_name"].lower()), None)
+            elif inline_ed:
+                cur_ed_txt = self._get_hwnd_text(inline_ed).strip().upper()
+                if is_disc:
                     want_on = val_str.upper() in ("1", "ON", "TRUE")
-                    if cur_hit is not None:
-                        is_now_on = cur_hit["value"].strip().upper() in ("1", "ON", "TRUE")
-                        if is_now_on != want_on:
-                            self.click_screen(pt_center[0], pt_center[1], double=True)
-                            time.sleep(0.15)
+                    write_v = ("ON" if want_on else "OFF") if cur_ed_txt in ("ON", "OFF") else ("1" if want_on else "0")
                 else:
-                    pwa_send_keys(escape_pywinauto_keys(val_str) + "{ENTER}", pause=0.015)
-                    time.sleep(0.15)
+                    write_v = val_str
+                er = _RECT()
+                if self._user32.GetWindowRect(inline_ed, ctypes.byref(er)):
+                    self.click_screen((er.left + er.right) // 2, (er.top + er.bottom) // 2)
+                    time.sleep(0.03)
+                pwa_send_keys("^a{BACKSPACE}" + escape_pywinauto_keys(write_v), pause=0.01)
+                time.sleep(0.02)
+                if self._get_hwnd_text(inline_ed).strip() != write_v:
+                    self._send_msg_timeout(inline_ed, self.WM_SETTEXT, 0, write_v)
+                pwa_send_keys("{ENTER}", pause=0.01)
+                ok_c = int(self._user32.GetDlgItem(ctrl.handle, 1) or 0)
+                if ok_c and self._user32.IsWindowVisible(ok_c) and self._user32.IsWindowEnabled(ok_c):
+                    self._user32.PostMessageW(ok_c, self.BM_CLICK, 0, 0)
+                time.sleep(0.18)
+            elif is_disc:
+                _, _, _, cur_tags = _read_sim_screens_and_tags()
+                cur_hit = next((t for t in cur_tags if t["tag_name"].lower() == hit_t["tag_name"].lower()), None)
+                want_on = val_str.upper() in ("1", "ON", "TRUE")
+                if cur_hit is not None:
+                    is_now_on = cur_hit["value"].strip().upper() in ("1", "ON", "TRUE")
+                    if is_now_on != want_on:
+                        self.click_screen(pt_val[0], pt_val[1], double=True)
+                        time.sleep(0.16)
+            else:
+                pwa_send_keys(escape_pywinauto_keys(val_str) + "{ENTER}", pause=0.015)
+                time.sleep(0.16)
 
             _, _, _, after_tags = _read_sim_screens_and_tags()
             updated = next((t for t in after_tags if t["tag_name"].lower() == hit_t["tag_name"].lower()), hit_t)
@@ -4563,16 +4772,38 @@ class WindowsUIABackend(UIABackend):
         if act == "tap":
             if disp is None or x is None or y is None or not self._user32:
                 return {"ok": False, "error": "tap requires visible EA-Run display window, x, and y."}
-            crect = _RECT()
-            self._user32.GetClientRect(disp.handle, ctypes.byref(crect))
-            pt0 = _POINT(0, 0)
-            self._user32.ClientToScreen(disp.handle, ctypes.byref(pt0))
             scale = self.get_window_dpi_scale(disp.handle)
-            tx = int(round(pt0.x + int(x) * scale))
-            ty = int(round(pt0.y + int(y) * scale))
+            wrect = _RECT()
+            crect = _RECT()
+            self._user32.GetWindowRect(disp.handle, ctypes.byref(wrect))
+            self._user32.GetClientRect(disp.handle, ctypes.byref(crect))
+            ww_phys = wrect.right - wrect.left
+            cw_raw = crect.right - crect.left
+            ch_raw = crect.bottom - crect.top
+            if scale <= 1.01:
+                pt0 = _POINT(0, 0)
+                self._user32.ClientToScreen(disp.handle, ctypes.byref(pt0))
+                origin_x, origin_y = int(pt0.x), int(pt0.y)
+            else:
+                # Immune to ClientToScreen 96-DPI logical virtualization on DPI-unaware EA-Run.exe at 4K 250% DPI!
+                if cw_raw * scale <= ww_phys + 24:
+                    cw_phys = int(round(cw_raw * scale))
+                    ch_phys = int(round(ch_raw * scale))
+                else:
+                    cw_phys, ch_phys = cw_raw, ch_raw
+                border_x = max(0, (ww_phys - cw_phys) // 2)
+                origin_x = wrect.left + border_x
+                origin_y = wrect.bottom - border_x - ch_phys
+            tx = int(round(origin_x + int(x) * scale))
+            ty = int(round(origin_y + int(y) * scale))
             self.bring_to_foreground(disp.handle)
-            self.click_screen(tx, ty)
-            time.sleep(0.18)
+            time.sleep(0.06)
+            self._user32.SetCursorPos(tx, ty)
+            time.sleep(0.015)
+            self._user32.mouse_event(0x0002, 0, 0, 0, 0)  # LBUTTONDOWN
+            time.sleep(0.060)  # 60ms touch hold so EA-Run scan loop registers press
+            self._user32.mouse_event(0x0004, 0, 0, 0, 0)  # LBUTTONUP
+            time.sleep(0.20)
             return {"ok": True, "action": "tap", "panel_xy": [int(x), int(y)], "screen_xy": [tx, ty]}
 
         if act == "enter_password":
@@ -5096,7 +5327,7 @@ class MockUIABackend(UIABackend):
             self.active_dialog is not None
             and self.active_dialog.handle == handle
             and (
-                (spec.name or "").strip().lower().replace("&", "") in ("ok", "cancel", "close", "yes", "no", "export", "import")
+                (spec.name or "").strip().lower().replace("&", "") in ("ok", "cancel", "close", "yes", "no", "export", "import", "rename")
                 or spec.automation_id in ("1", "2", "6", "7")
             )
         ):

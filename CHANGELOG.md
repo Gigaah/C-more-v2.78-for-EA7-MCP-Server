@@ -1,13 +1,42 @@
 # Changelog — C-more v2.78 for EA7 MCP Server
 
-All notable changes and verified installer SHA-256 checksums across releases (`V1.0` -> `V6.0`).
-For the pure-ASCII Windows release checksum log (including `V6.0` installer and embedded payload SHA-256 hashes), see [`dist/C-more-2.78SP2-MCP-InstallerV6.0-Revision-Notes--And-SHA256-Hashes.txt`](dist/C-more-2.78SP2-MCP-InstallerV6.0-Revision-Notes--And-SHA256-Hashes.txt).
+All notable changes and verified installer SHA-256 checksums across releases (`V1.0` -> `V6.1`).
+For the pure-ASCII Windows release checksum log (including `V6.1` installer and embedded payload SHA-256 hashes), see [`dist/C-more-2.78SP2-MCP-InstallerV6.1-Revision-Notes--And-SHA256-Hashes.txt`](dist/C-more-2.78SP2-MCP-InstallerV6.1-Revision-Notes--And-SHA256-Hashes.txt).
+
+---
+
+## [V6.1] (`v6.1.0`) — 2026-12-28
+- **Installer:** [`dist/C-more-2.78SP2-MCP-InstallerV6.1.cmd`](dist/C-more-2.78SP2-MCP-InstallerV6.1.cmd)
+- **Checksums & Revision Log:** [`dist/C-more-2.78SP2-MCP-InstallerV6.1-Revision-Notes--And-SHA256-Hashes.txt`](dist/C-more-2.78SP2-MCP-InstallerV6.1-Revision-Notes--And-SHA256-Hashes.txt)
+
+### Fixed & Hardened (`91 / 91` MCP Tools — 100% Zero-Touch Live Verified on `EA-PGM.exe` & `EA-Run.exe` `v2.78.2.0` @ 4K 250% HiDPI)
+1. **`cmore_configure_plc_to_panel` — VCL `TComboBox` Top-to-Bottom Row Order & Zero-Leak Error Modal Guard:**
+   - Sorted visible `TComboBox` HWNDs strictly by `rect.top` ascending on both `Panel to PLC` (`row 0` = `cboCurScr` Word) and `PLC to Panel` (`row 0` = `cboSwitchScr` Word, `row 1` = `cboBeeper` Discrete `buzzer_tag`, `row 6` = `cboStartScrSaver` Discrete `backlight_tag`), fixing Delphi's reverse Z-order enumeration and `Error TAG-002` datatype mismatch.
+   - Hardened `_confirm_dialog_ok_and_wait_closed()` to check `IsWindowVisible(dlg_handle)` directly and detect, dismiss, and report any owned `#32770` error popup (`TAG-002`, `GUI-093`, etc.) while cancelling `TfrmPLCPanel` cleanly (`active_dialog: null`, `main_window.is_enabled: true`).
+2. **`cmore_import_project_data` — ComDlg32 `cid=1152` `Open` Dialog & `EA-PGM Dlg 5069` Full Automation:**
+   - Added `cid=1152` (`TOpenDialog`/ComDlg32 filename `Edit`) detection on the initial `#32770` `Open` dialog (`40297`) with fail-fast error reporting if no source `.eap` is selected.
+   - Automated `EA-PGM Dlg 5069` (`Import Project Data`): checks `Screen Data` (`cid=1444`), selects all or specified screens in `LBS_MULTIPLESEL` `ListBox` (`cid=1308`, `LB_SETSEL`), checks `Tag Name`, `Message`, `Event`, `Address Book`, and `Recipe` Database checkboxes (`cids 1708..1714`), and confirms post-import popups.
+3. **`cmore_simulator_control` — `set_tag` SubItem Column 3 (`Value`) & 4K HiDPI First-Click `tap`:**
+   - Added `get_win32_listview_subitem_screen_center()` (`LVM_GETSUBITEMRECT`) so `set_tag` double-clicks Column 3 (`Value`) in `EA-Run.exe`'s `SysListView32` (`cid=1005`) and commits Discrete toggles and inline `Edit` numeric/string values reliably.
+   - Replaced `ClientToScreen` (which suffers 96-DPI logical virtualization drift on DPI-unaware `EA-Run.exe` at 250% HiDPI) with exact physical frame-border geometry (`GetWindowRect` + `GetClientRect`) and a 60 ms `LBUTTONDOWN` -> `LBUTTONUP` touch hold so buttons actuate on the very first `tap`.
+4. **`cmore_manage_screen` & `cmore_configure_screen` — Verified `New Screen` (`Dlg 333`), `Rename Screen` (`Dlg 5021`) & `Screen Option` (`Dlg 5022`) IDs:**
+   - Targeted `cid=1311` (`Screen Number`), `cid=1312` (`Screen Name`), and `cid=1314` (`Screen Description`) directly in `New Screen` (`40173`).
+   - Focused the Navigation screen item before `Screen -> Rename` (`40218`), targeted `cid=1322` (`To -> Screen Name`) + `cid=1` (`Rename` button) in `Dlg 5021`, and routed `description` updates to `Screen Option` (`40223`) `General` tab `cid=1314`.
+5. **`cmore_place_objects_batch` — Right-Side Canvas Occlusion Guard (`800x600`+), `Set Language` & `Line Trend Graph` Multi-Pen:**
+   - Closed floating `Property List` (`40437`) before each object's canvas drop so right-side drops (`x >= 446` on `800x600` / `1024x768` panels) are never intercepted.
+   - Fixed `TfrmSetLanguage` `cmbPanelLanguage` (`"1 - English"`, `"2 - Spanish"`) slot selection + `CBN_SELCHANGE` notification.
+   - Fixed `TfrmLineTrendGraph` multi-pen binding across `cmbTag1Name..cmbTag16Name` by focusing each row first (triggering Delphi `PenTagComboBoxEnter` lazy tag-list population) followed by `{TAB}` (triggering `PenTagComboBoxExit` to commit and enable the next pen row and legend edit).
+6. **`cmore_arrange_screen_objects` — Deterministic 1px Alignment & `Property List` Cache Validation:**
+   - Replayed cached scroll anchors for all `Property List` item counts (`cnt <= 20` and `cnt > 20`), cleared `_plist_hit_cache` on object/pane switches, retried fresh bitmap header detection whenever any of the 4 `Position` cells returns `None`, and added exact 1px `Property List` execution for `align_*` and `same_*`.
+7. **`cmore_read_from_panel` — Live Panel Safety Interlock Alignment:**
+   - Added `"file.read_from_panel"` (`40445`) to `LIVE_PANEL_MUTATION_COMMANDS` so `cmore_read_from_panel(confirm_live_panel=False)` enforces `SAFETY INTERLOCK` consistently with its schema documentation and `cmore_transfer_to_panel`.
 
 ---
 
 ## [V6.0] (`v6.0.0`) — 2026-12-27
-- **Installer:** [`dist/C-more-2.78SP2-MCP-InstallerV6.0.cmd`](dist/C-more-2.78SP2-MCP-InstallerV6.0.cmd)
-- **Checksums & Revision Log:** [`dist/C-more-2.78SP2-MCP-InstallerV6.0-Revision-Notes--And-SHA256-Hashes.txt`](dist/C-more-2.78SP2-MCP-InstallerV6.0-Revision-Notes--And-SHA256-Hashes.txt)
+- **Installer:** `dist/C-more-2.78SP2-MCP-InstallerV6.0.cmd` (`313,542` bytes)
+- **Installer SHA-256:** `cb4bd6f75a1603bbacdd6b1bdea3409a4a606e481c260d27574278c1d5862764`
+- **Embedded Payload SHA-256:** `6e8f5b1888c309499ad49b0f4c6375204a3706677aeabb6dd52f4f5f11b0327d`
 
 ### Added (Full 91-Tool Parity with C-more 6.8 EA9 MCP `v2.5.0` — `41` -> `91` Tools)
 - **50 New MCP Tools (`91` Total Tools, `4` Resources, `3` Prompts)** achieving complete 1:1 tool-name parity with `cmore-ea9-programmer` (`v2.5.0`) tailored specifically to AutomationDirect C-more Ver 2.78 SP2 (`EA-PGM.exe` `v2.78.2.0` & `EA-Run.exe` `v2.78.2.0`) and all **12 EA7 Series Touch Panels** (`HMIType.ini`):

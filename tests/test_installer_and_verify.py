@@ -56,7 +56,7 @@ def test_single_file_cmd_bundle_integrity(tmp_path: Path) -> None:
     import build_installer_bundle as bib
 
     out = bib.build_all(repo_root, dist_dir=tmp_path)
-    assert out["version"] == "V6.0"
+    assert out["version"] == "V6.1"
     cmd_path = Path(out["single_file_installer"]["path"])
     notes_path = Path(out["revision_notes_and_hashes_file"])
 

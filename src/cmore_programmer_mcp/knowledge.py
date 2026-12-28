@@ -780,9 +780,10 @@ CMORE_MENU_COMMANDS: dict[str, int] = {
     "window.tile": 57651,
 }
 
-# Commands affecting a live physical C-more panel (panel.information 40423 is read-only)
+# Commands affecting a live physical C-more panel or reading/overwriting IDE state from a live panel (panel.information 40423 is read-only)
 LIVE_PANEL_MUTATION_COMMANDS: set[str] = {
     "file.project_transfer",
+    "file.read_from_panel",
     "panel.display_screen",
     "panel.reboot",
     "panel.adjust_clock",

@@ -3,7 +3,7 @@
 ========================================================================
 
 HOW TO INSTALL:
-  * Single-file installer: Double-click C-more-2.78SP2-MCP-InstallerV6.0.cmd
+  * Single-file installer: Double-click C-more-2.78SP2-MCP-InstallerV6.1.cmd
   * Or from extracted folder: Double-click INSTALL.bat
 
 WHAT THE INSTALLER DOES:

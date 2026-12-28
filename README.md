@@ -1,23 +1,23 @@
 # C-more v2.78 for EA7 MCP Server
 
-Production Windows 11 **Model Context Protocol (MCP)** server (`v6.0.0` — **91 tools, 4 resources, 3 prompts**) for automating **AutomationDirect C-more Programming Software Ver 2.78 SP2** (`EA-PGM.exe` `v2.78.2.0` & `EA-Run.exe` Project Simulator) across all **12 C-more EA7 Series Touch Panels** (`EA7-S6M-R`, `EA7-S6M`, `EA7-S6M-RS`, `EA7-S6C-R`, `EA7-S6C`, `EA7-S6C-RS`, `EA7-T6CL-R`, `EA7-T6CL`, `EA7-T8C`, `EA7-T10C`, `EA7-T12C`, `EA7-T15C`) in **Google Antigravity**, Claude Desktop, and Cursor.
+Production Windows 11 **Model Context Protocol (MCP)** server (`v6.1.0` — **91 tools, 4 resources, 3 prompts**) for automating **AutomationDirect C-more Programming Software Ver 2.78 SP2** (`EA-PGM.exe` `v2.78.2.0` & `EA-Run.exe` Project Simulator) across all **12 C-more EA7 Series Touch Panels** (`EA7-S6M-R`, `EA7-S6M`, `EA7-S6C-R`, `EA7-S6C`, `EA7-T6CL-R`, `EA7-T6CL`, `EA7-T6C`, `EA7-T8C`, `EA7-T10C`, `EA7-T12C`, `EA7-T15C`, `EA7-T15C(VGA)`) in **Google Antigravity**, Claude Desktop, and Cursor.
 
-`V6.0` brings **complete 91-tool feature parity** with the **C-more 6.8 EA9 MCP Server (`v2.5.0`)**, engineered natively for C-more 2.78 SP2's `.eap` projects, direct Win32 object creation commands (`50001..50255`), Borland Delphi VCL (`OBJPPG_EA*.dll`) multi-tab property dialogs, floating `PropList.dll` 1-pixel `Property List`, BIFF8 `.XLS` & UTF-16LE Recipe Sheet databases, `CF1`/`CF2`/`USB` data logging, and interactive `EA-Run.exe` simulation.
+`V6.1` delivers **100% zero-touch operation across all 91 MCP tools and 4 knowledge resources** (full feature parity with the **C-more 6.8 EA9 MCP Server (`v2.5.0`)**), engineered natively for C-more 2.78 SP2's `.eap` projects, direct Win32 object creation commands (`50001..50255`), Borland Delphi VCL (`OBJPPG_EA*.dll`) multi-tab property dialogs, floating `PropList.dll` 1-pixel `Property List`, BIFF8 `.XLS` & UTF-16LE Recipe Sheet databases, `CF1`/`CF2`/`USB` data logging, and interactive `EA-Run.exe` simulation.
 
 Coexists cleanly alongside **`cmore-ea9-programmer`** (C-more 6.8 EA9, port `8767`) and **`domore-designer-brx`** using dedicated install directory `%LOCALAPPDATA%\C-more-Programmer-MCP`, MCP server key `cmore-programmer`, and HTTP bridge port `8766`.
 
 ---
 
-## One-Click Windows 11 Installation (`V6.0`)
+## One-Click Windows 11 Installation (`V6.1`)
 
 Double-click the single-file self-extracting installer in [`dist/`](dist/) (runs as a standard Windows user — **zero UAC elevation required**):
 
-- **Installer:** [`dist/C-more-2.78SP2-MCP-InstallerV6.0.cmd`](dist/C-more-2.78SP2-MCP-InstallerV6.0.cmd)
-- **Revision & Checksum History:** [`dist/C-more-2.78SP2-MCP-InstallerV6.0-Revision-Notes--And-SHA256-Hashes.txt`](dist/C-more-2.78SP2-MCP-InstallerV6.0-Revision-Notes--And-SHA256-Hashes.txt)
+- **Installer:** [`dist/C-more-2.78SP2-MCP-InstallerV6.1.cmd`](dist/C-more-2.78SP2-MCP-InstallerV6.1.cmd)
+- **Revision & Checksum History:** [`dist/C-more-2.78SP2-MCP-InstallerV6.1-Revision-Notes--And-SHA256-Hashes.txt`](dist/C-more-2.78SP2-MCP-InstallerV6.1-Revision-Notes--And-SHA256-Hashes.txt)
 
 Verify integrity in Windows PowerShell:
 ```powershell
-Get-FileHash .\dist\C-more-2.78SP2-MCP-InstallerV6.0.cmd -Algorithm SHA256
+Get-FileHash .\dist\C-more-2.78SP2-MCP-InstallerV6.1.cmd -Algorithm SHA256
 ```
 
 The 6-stage `SmartInstaller.ps1` wizard automatically:
@@ -30,7 +30,7 @@ The 6-stage `SmartInstaller.ps1` wizard automatically:
 
 ---
 
-## Core Capabilities (`V6.0` — 91 Tools, 100% Zero-Touch Live Verified)
+## Core Capabilities (`V6.1` — 91 Tools, 91/91 Zero-Touch Live Verified)
 
 ### 1. Hybrid CSV + BIFF8 `.XLS` + UTF-16LE Recipe Engines, Live Tag CRUD & Expanded PLC Tag Bridges
 - **Verified 9-Column C-more 2.78 SP2 Tag CSV Engine & Live Tag DB CRUD** (`cmore_generate_tag_csv`, `cmore_parse_tag_csv`, `cmore_validate_tags`, `cmore_import_tag_database`, `cmore_export_tag_database`, `cmore_manage_tags`):
@@ -66,8 +66,8 @@ The 6-stage `SmartInstaller.ps1` wizard automatically:
 
 ```text
 ├── dist/
-│   ├── C-more-2.78SP2-MCP-InstallerV6.0.cmd
-│   └── C-more-2.78SP2-MCP-InstallerV6.0-Revision-Notes--And-SHA256-Hashes.txt
+│   ├── C-more-2.78SP2-MCP-InstallerV6.1.cmd
+│   └── C-more-2.78SP2-MCP-InstallerV6.1-Revision-Notes--And-SHA256-Hashes.txt
 ├── src/cmore_programmer_mcp/
 │   ├── server.py             # FastMCP server (91 tools, 4 resources, 3 prompts, HTTP port 8766)
 │   ├── cmore_controller.py   # High-level EA-PGM.exe v2.78.2.0 & EA-Run.exe orchestration
@@ -83,10 +83,10 @@ The 6-stage `SmartInstaller.ps1` wizard automatically:
 │   ├── SmartInstaller.ps1    # 6-stage Windows 11 PowerShell 5.1/7+ interactive installer
 │   └── build_installer_bundle.py  # Deterministic single-file .cmd builder & SHA-256 verifier
 ├── configs/                  # Example Antigravity (stdio & HTTP bridge) and Claude configs
-├── tests/                    # 24 pytest unit & bundle-integrity tests
+├── tests/                    # 25 pytest unit & bundle-integrity tests
 ├── INSTALL.bat               # Local folder installer entry point
 ├── START_HERE.txt            # Windows 11 quick-start guide
-├── CHANGELOG.md              # Release history (V1.0 -> V6.0)
+├── CHANGELOG.md              # Release history (V1.0 -> V6.1)
 └── LICENSE                   # MIT License
 ```
 
@@ -108,9 +108,11 @@ To rebuild the single-file self-extracting `.cmd` installer after making changes
 
 ---
 
-## Revision History (`V1.0` -> `V6.0`)
+## Revision History (`V1.0` -> `V6.1`)
 
-- **`V6.0` (`v6.0.0` — 2026-12-27) — Full 91-Tool Parity with C-more 6.8 EA9 MCP `v2.5.0` (`41` -> `91` Tools, 100% Live Zero-Touch Verified):**
+- **`V6.1` (`v6.1.0` — 2026-12-28) — `91 / 91` Zero-Touch Live Verification Hardening:**
+  - Resolved all 7 findings from the live 91-tool `EA7-T12C` (`800x600`, 4K @ 250% HiDPI) audit so all 91 tools operate 100% zero-touch: top-to-bottom `TComboBox` sorting & zero-leak `#32770` error handling in `cmore_configure_plc_to_panel`; ComDlg32 `cid=1152` + `Dlg 5069` screen/database selection in `cmore_import_project_data`; `LVM_GETSUBITEMRECT` Column 3 `Value` editing & DPI-virtualization-proof 60 ms `tap` hold in `cmore_simulator_control`; verified `Dlg 333` (`1311`/`1312`/`1314`), `Dlg 5021` (`1322` + `Rename`), and `Dlg 5022` (`1314`) control IDs in `cmore_manage_screen` & `cmore_configure_screen`; pre-drop floating `Property List` closure on `800x600`+ panels, `TfrmSetLanguage` slot selection, and `TfrmLineTrendGraph` lazy-focus multi-pen binding in `cmore_place_objects_batch`; deterministic 1px alignment & `Property List` scroll cache validation in `cmore_arrange_screen_objects`; and `SAFETY INTERLOCK` enforcement in `cmore_read_from_panel`.
+- **`V6.0` (`v6.0.0` — 2026-12-27) — Full 91-Tool Parity with C-more 6.8 EA9 MCP `v2.5.0` (`41` -> `91` Tools):**
   - Expanded from `41` to **`91` MCP tools** (1:1 tool-name parity with `cmore-ea9-programmer` `v2.5.0`) across all **12 EA7 panel models** (`HMIType.ini`), **28 PLC protocols** (`Driver\DEVICE.INI`), and **51 active EA7 HMI object types**, verified end-to-end across **62/62 live zero-touch steps** on `EA-PGM.exe` `v2.78.2.0` & `EA-Run.exe` `v2.78.2.0`.
   - Added native BIFF8 `.XLS` offline + live Import/Export engines for **Event Manager** (`30`-col `Simple(Alarm)` & `26`-col `All` across all 10 EA7 actions), **Message Database** (`String1..String9`), **Address Book** (`(Mail)<stem>.XLS` & `(FTP)<stem>.XLS`), and **Language Edit** (12-col `Key1..Key3` + `Language1..9`), plus UTF-16LE **Recipe Sheet** `.csv` Import/Export/CRUD (`40440`/`40441`/`40401`).
   - Added **CLICK / Productivity / Modbus** (`cmore_convert_plc_tags`) and **Rockwell Studio 5000 `.L5K`/`.L5X`/Tag CSV -> Protocol `409`** (`cmore_convert_l5k_tags`) tag bridges alongside Do-more (`2510`/`2500`/`211`).
@@ -124,7 +126,7 @@ To rebuild the single-file self-extracting `.cmd` installer after making changes
 - **`V2.0` (`v2.0.0` — 2026-12-25):** Resolved 15 live EA7-T8C field findings and expanded from `35` -> `39` tools.
 - **`V1.0` (`v1.0.0` — 2026-12-25):** Initial Windows 11 MCP server (`35` tools) and self-extracting `.cmd` Smart Installer.
 
-Full release notes & SHA-256 checksum history: [`CHANGELOG.md`](CHANGELOG.md) and [`dist/C-more-2.78SP2-MCP-InstallerV6.0-Revision-Notes--And-SHA256-Hashes.txt`](dist/C-more-2.78SP2-MCP-InstallerV6.0-Revision-Notes--And-SHA256-Hashes.txt).
+Full release notes & SHA-256 checksum history: [`CHANGELOG.md`](CHANGELOG.md) and [`dist/C-more-2.78SP2-MCP-InstallerV6.1-Revision-Notes--And-SHA256-Hashes.txt`](dist/C-more-2.78SP2-MCP-InstallerV6.1-Revision-Notes--And-SHA256-Hashes.txt).
 
 ## License
 

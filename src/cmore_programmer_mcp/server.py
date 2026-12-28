@@ -1,4 +1,4 @@
-"""Windows 11 MCP Server for AutomationDirect C-more Programming Software Ver 2.78 SP2 (EA7 Series Panels — V6.0)."""
+"""Windows 11 MCP Server for AutomationDirect C-more Programming Software Ver 2.78 SP2 (EA7 Series Panels — V6.1)."""
 
 from __future__ import annotations
 
@@ -59,7 +59,7 @@ logging.basicConfig(
 logger = logging.getLogger("cmore_programmer_mcp")
 
 SERVER_INSTRUCTIONS = """
-You are connected to the C-more Programming Software Ver 2.78 SP2 (EA7 Series Panels) MCP Server V6.0 on Windows 11 (91 tools, 4 resources, 3 prompts).
+You are connected to the C-more Programming Software Ver 2.78 SP2 (EA7 Series Panels) MCP Server V6.1 on Windows 11 (91 tools, 4 resources, 3 prompts).
 
 Core Workflows & Architecture (Verified on EA-PGM.exe Ver 2.78.2.0 & EA-Run.exe Ver 2.78.2.0):
 1. INSPECT, CREATE, PROTECT & CLOSE `.eap` PROJECTS ATOMICALLY:

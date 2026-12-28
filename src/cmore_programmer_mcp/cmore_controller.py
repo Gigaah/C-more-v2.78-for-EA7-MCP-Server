@@ -1,4 +1,4 @@
-"""High-level controller orchestrating C-more Programming Software Ver 2.78 SP2 (EA7 Series, V6.0 — 91 Tools)."""
+"""High-level controller orchestrating C-more Programming Software Ver 2.78 SP2 (EA7 Series, V6.1 — 91 Tools)."""
 
 from __future__ import annotations
 
@@ -88,6 +88,7 @@ class CmoreController:
             timeout_seconds=config.uia_timeout_seconds
         )
         self._screen_objects_cache: dict[int, list[dict[str, Any]]] = {}
+        self._last_dialog_error: str | None = None
 
     def _is_mock_backend(self) -> bool:
         return type(self.backend).__name__ == "MockUIABackend" or not getattr(self.backend, "_user32", None)
@@ -795,16 +796,20 @@ class CmoreController:
             raise UIAutomationError("Import Project Data dialog (40297) did not appear.")
 
         steps: list[str] = []
-        # Step 1: Complete #32770 Open dialog if shown first, or click Browse inside Import Project Data dialog
-        if dlg.class_name == "#32770" and any(
-            cid in (1148, 1001) for _h, _cls, cid in self.backend._enum_child_hwnds(dlg.handle)  # type: ignore[attr-defined]
-        ):
+        # Step 1: Complete #32770 Open dialog (cid=1152/1148/1001) if shown first, or click Browse... inside Dlg 5069
+        dlg_cids = {cid for _h, _cls, cid in self.backend._enum_child_hwnds(dlg.handle)}  # type: ignore[attr-defined]
+        is_open_file_dlg = (
+            dlg.class_name == "#32770"
+            and not (dlg_cids & {1444, 1708})
+            and ("open" in (dlg.title or "").lower() or bool(dlg_cids & {1148, 1152, 1001}))
+        )
+        if is_open_file_dlg:
             self.backend.complete_file_dialog(dlg.handle, str(src_p.resolve()), mode="open")
             steps.append("selected_source_eap")
-            time.sleep(0.8)
+            time.sleep(0.7)
             dlg = self._wait_for_dialog(main, timeout=5.0)
         else:
-            for b_nm in ("...", "Browse...", "Browse"):
+            for b_nm in ("Browse...", "...", "Browse"):
                 try:
                     self.backend.click_control(dlg.handle, ControlSpec(name=b_nm, control_type="Button"))
                     time.sleep(0.4)
@@ -812,40 +817,148 @@ class CmoreController:
                     if fd and fd.handle != dlg.handle:
                         self.backend.complete_file_dialog(fd.handle, str(src_p.resolve()), mode="open")
                         steps.append("browsed_source_eap")
-                        time.sleep(0.6)
+                        time.sleep(0.7)
+                        dlg = self._wait_for_dialog(main, timeout=5.0)
                     break
                 except Exception:
                     continue
 
+        if "selected_source_eap" not in steps and "browsed_source_eap" not in steps:
+            dismissed_err = self._dismiss_dialogs(main, max_rounds=3)
+            return {
+                "ok": False,
+                "error": "Failed to select source .eap project in Import Project Data Open dialog.",
+                "source_project_path": str(src_p.resolve()),
+                "steps": steps + [f"dismissed:{d}" for d in dismissed_err],
+                "state": self.get_state(),
+            }
+
+        # Clear any intermediate info/conversion popups before Dlg 5069 ('Import Project Data')
+        for _ in range(3):
+            if dlg is None:
+                break
+            cur_cids = {cid for _h, _cls, cid in self.backend._enum_child_hwnds(dlg.handle)}  # type: ignore[attr-defined]
+            if "import project data" in (dlg.title or "").lower() or (cur_cids & {1444, 1708}):
+                break
+            msg_txt = (self.backend.read_dialog_message_text(dlg.handle) or dlg.title or "").strip()
+            if "error" in (dlg.title or "").lower() or "error" in msg_txt.lower():
+                self._dismiss_dialogs(main, max_rounds=3)
+                return {
+                    "ok": False,
+                    "error": f"Import Project Data rejected source project: {msg_txt}",
+                    "source_project_path": str(src_p.resolve()),
+                    "steps": steps,
+                    "state": self.get_state(),
+                }
+            for btn_ack in ("OK", "&OK", "Yes", "&Yes"):
+                try:
+                    self.backend.click_control(dlg.handle, ControlSpec(name=btn_ack, control_type="Button"))
+                    steps.append(f"ack_pre_popup:{dlg.title}:{btn_ack}")
+                    break
+                except Exception:
+                    continue
+            time.sleep(0.4)
+            dlg = self._wait_for_dialog(main, timeout=4.0)
+
         if auto_complete and dlg is not None:
+            import ctypes as _ct
+
             hctrls = self.backend._enum_hwnd_controls(dlg.handle, visible_only=True)  # type: ignore[attr-defined]
-            if select_all:
-                for hc in hctrls:
-                    if hc.class_name in ("Button", "TButton", "TCheckBox") and "all" in hc.text.lower() and "unselect" not in hc.text.lower() and "clear" not in hc.text.lower():
-                        if hc.class_name == "TCheckBox":
-                            self.backend._set_checkbox_hwnd(hc.hwnd, True)  # type: ignore[attr-defined]
-                        else:
-                            self.backend.click_control(dlg.handle, ControlSpec(name=hc.text, control_type="Button"))
-                        steps.append(f"select_all:{hc.text}")
-                        time.sleep(0.15)
-                        break
-            elif databases:
-                want_dbs = [d.lower() for d in databases]
-                for hc in hctrls:
-                    if hc.class_name in ("Button", "TCheckBox") and any(w in hc.text.lower() for w in want_dbs):
-                        self.backend._set_checkbox_hwnd(hc.hwnd, True)  # type: ignore[attr-defined]
+            # EA-PGM Dlg 5069 ('Import Project Data'):
+            #   cid=1444 'Screen Data' checkbox + cid=1308 LBS_MULTIPLESEL Screen ListBox
+            #   cid=1708 'Tag Name Database', 1709 'Message Database', 1710 'Event Database',
+            #   cid=1711 'Address Book', 1714 'Recipe Database', cid=1 'OK'
+            do_all_screens = bool(select_all and screen_numbers is None and databases is None)
+            do_specific_screens = bool(screen_numbers)
+            do_all_dbs = bool(select_all and databases is None and screen_numbers is None)
+            do_specific_dbs = bool(databases)
+
+            cb_scr = next((hc for hc in hctrls if hc.ctrl_id == 1444 or "screen data" in hc.text.lower()), None)
+            if cb_scr is not None and cb_scr.enabled:
+                want_scr_cb = do_all_screens or do_specific_screens
+                self.backend._set_checkbox_hwnd(cb_scr.hwnd, want_scr_cb)  # type: ignore[attr-defined]
+                if want_scr_cb:
+                    steps.append("checked:Screen Data")
+                time.sleep(0.10)
+                hctrls = self.backend._enum_hwnd_controls(dlg.handle, visible_only=True)  # type: ignore[attr-defined]
+
+            lb_scr = next((hc for hc in hctrls if hc.ctrl_id == 1308 or hc.class_name == "ListBox"), None)
+            if lb_scr is not None and (do_all_screens or do_specific_screens):
+                cnt_lb = self.backend._send_msg_timeout(lb_scr.hwnd, 0x018B, 0, 0)  # LB_GETCOUNT  # type: ignore[attr-defined]
+                if cnt_lb > 0:
+                    if do_all_screens:
+                        self.backend._send_msg_timeout(lb_scr.hwnd, 0x0185, 1, -1)  # LB_SETSEL all  # type: ignore[attr-defined]
+                        self.backend._send_msg_timeout(dlg.handle, 0x0111, (1 << 16) | (lb_scr.ctrl_id & 0xFFFF), lb_scr.hwnd)  # type: ignore[attr-defined]
+                        steps.append(f"selected_all_screens:{cnt_lb}")
+                    elif screen_numbers:
+                        want_sns = {int(sn) for sn in screen_numbers}
+                        self.backend._send_msg_timeout(lb_scr.hwnd, 0x0185, 0, -1)  # clear selection  # type: ignore[attr-defined]
+                        matched_sns: list[int] = []
+                        for idx_l in range(cnt_lb):
+                            tl = self.backend._send_msg_timeout(lb_scr.hwnd, 0x018A, idx_l, 0)  # LB_GETTEXTLEN  # type: ignore[attr-defined]
+                            if tl >= 0:
+                                bf = _ct.create_unicode_buffer(max(1, tl) + 2)
+                                self.backend._send_msg_timeout(lb_scr.hwnd, 0x0189, idx_l, _ct.addressof(bf))  # LB_GETTEXT  # type: ignore[attr-defined]
+                                m_sn = re.match(r"^\s*#?0*(\d+)\b", bf.value)
+                                if m_sn and int(m_sn.group(1)) in want_sns:
+                                    self.backend._send_msg_timeout(lb_scr.hwnd, 0x0185, 1, idx_l)  # type: ignore[attr-defined]
+                                    matched_sns.append(int(m_sn.group(1)))
+                        self.backend._send_msg_timeout(dlg.handle, 0x0111, (1 << 16) | (lb_scr.ctrl_id & 0xFFFF), lb_scr.hwnd)  # type: ignore[attr-defined]
+                        steps.append(f"selected_screens:{sorted(matched_sns)}")
+
+            db_cids = {1708, 1709, 1710, 1711, 1714}
+            groupbox_cids = {1444, 1712, 1122, 1713}
+            want_db_kw = [d.lower() for d in (databases or [])]
+            for hc in hctrls:
+                is_db_cb = hc.ctrl_id in db_cids or (
+                    hc.class_name in ("Button", "TCheckBox")
+                    and hc.ctrl_id not in groupbox_cids
+                    and any(k in hc.text.lower() for k in ("tag name database", "message database", "event database", "address book", "recipe database"))
+                )
+                if is_db_cb and hc.enabled:
+                    want_this_db = do_all_dbs or (do_specific_dbs and any(w in hc.text.lower() for w in want_db_kw))
+                    self.backend._set_checkbox_hwnd(hc.hwnd, want_this_db)  # type: ignore[attr-defined]
+                    if want_this_db:
                         steps.append(f"checked_db:{hc.text}")
 
-            for imp_btn in ("Import", "OK", "&Import", "&OK"):
+            clicked_import = False
+            for imp_btn in ("OK", "&OK", "Import", "&Import"):
                 try:
                     self.backend.click_control(dlg.handle, ControlSpec(name=imp_btn, control_type="Button"))
                     steps.append(f"clicked:{imp_btn}")
+                    clicked_import = True
                     break
                 except Exception:
                     continue
-            time.sleep(0.8)
-            dismissed = self._dismiss_dialogs(main, max_rounds=5)
+            if not clicked_import:
+                self.backend.click_control(dlg.handle, ControlSpec(automation_id="1", control_type="Button"))
+                steps.append("clicked:cid=1")
+
+            time.sleep(0.6)
+            for _ in range(10):
+                post = self.backend.get_active_dialog(main.handle, main.pid)
+                if post is None:
+                    break
+                if post.handle == dlg.handle:
+                    time.sleep(0.25)
+                    continue
+                p_lbl = post.title or post.class_name
+                p_clicked = False
+                for b_yes in ("Yes to All", "&Yes to All", "Yes", "&Yes", "OK", "&OK", "Close"):
+                    try:
+                        self.backend.click_control(post.handle, ControlSpec(name=b_yes, control_type="Button"))
+                        steps.append(f"confirmed:{p_lbl}:{b_yes}")
+                        p_clicked = True
+                        break
+                    except Exception:
+                        continue
+                if not p_clicked:
+                    self.backend.close_window(post.handle)
+                    steps.append(f"closed:{p_lbl}")
+                time.sleep(0.30)
+            dismissed = self._dismiss_dialogs(main, max_rounds=4)
             steps.extend([f"dismissed:{d}" for d in dismissed])
+            self._screen_objects_cache.clear()
 
         self.safety.record_audit("cmore_import_project_data", target=str(src_p), details={"steps": steps})
         return {
@@ -2774,21 +2887,97 @@ class CmoreController:
     # Screen & Object Inventory, Lifecycle, Geometry, Alignment & Property Readback
     # -------------------------------------------------------------------------
 
-    def _confirm_dialog_ok_and_wait_closed(self, main: WindowInfo, dlg_handle: int, timeout: float = 3.0) -> bool:
-        """Click OK on a dialog and verify it actually closes (retries physical click / ENTER if needed)."""
-        for attempt in range(3):
-            cur = self.backend.get_active_dialog(main.handle, main.pid)
-            if cur is None or cur.handle != dlg_handle:
-                return True
-            if attempt == 0:
+    def _confirm_dialog_ok_and_wait_closed(
+        self,
+        main: WindowInfo,
+        dlg_handle: int,
+        timeout: float = 3.0,
+        *,
+        ok_button_names: tuple[str, ...] = ("OK", "&OK"),
+    ) -> bool:
+        """Click OK/confirm on a dialog and verify dlg_handle genuinely closes (detecting & dismissing #32770 error popups)."""
+        self._last_dialog_error = None
+        u32 = getattr(self.backend, "_user32", None)
+
+        def _is_target_open() -> bool:
+            if self._is_mock_backend() or not u32:
+                cur_m = self.backend.get_active_dialog(main.handle, main.pid)
+                return cur_m is not None and cur_m.handle == dlg_handle
+            return bool(u32.IsWindow(int(dlg_handle)) and u32.IsWindowVisible(int(dlg_handle)))
+
+        def _inspect_child_popup() -> str | None:
+            cur_p = self.backend.get_active_dialog(main.handle, main.pid)
+            if cur_p is None or cur_p.handle == dlg_handle:
+                return None
+            msg_txt = (self.backend.read_dialog_message_text(cur_p.handle) or cur_p.title or "").strip()
+            ttl_low = (cur_p.title or "").lower()
+            is_err = (
+                "error" in ttl_low
+                or "error" in msg_txt.lower()
+                or bool(re.search(r"\b[A-Z]{2,4}-\d{3}\b", msg_txt))
+            )
+            if is_err:
+                self._last_dialog_error = msg_txt or (cur_p.title or "Validation error")
+                dismissed_e = False
+                for b_err in ("OK", "&OK", "Close", "Cancel"):
+                    try:
+                        self.backend.click_control(cur_p.handle, ControlSpec(name=b_err, control_type="Button"))
+                        dismissed_e = True
+                        break
+                    except Exception:
+                        continue
+                if not dismissed_e:
+                    self.backend.close_window(cur_p.handle)
+                time.sleep(0.15)
+                return self._last_dialog_error
+            # Non-error confirmation popup spawned on OK (e.g. 'Are you sure?' -> Yes / OK)
+            for b_ack in ("Yes", "&Yes", "OK", "&OK"):
                 try:
-                    self.backend.click_control(dlg_handle, ControlSpec(name="OK", control_type="Button"))
+                    self.backend.click_control(cur_p.handle, ControlSpec(name=b_ack, control_type="Button"))
+                    time.sleep(0.18)
+                    break
                 except Exception:
-                    self.backend.send_keys(dlg_handle, "{ENTER}")
+                    continue
+            if not _is_target_open():
+                return "__CLOSED__"
+            return None
+
+        for attempt in range(3):
+            pop_pre = _inspect_child_popup()
+            if pop_pre == "__CLOSED__":
+                return True
+            if pop_pre is not None:
+                return False
+            if not _is_target_open():
+                return True
+
+            if attempt == 0:
+                clicked = False
+                for b_nm in ok_button_names:
+                    try:
+                        self.backend.click_control(dlg_handle, ControlSpec(name=b_nm, control_type="Button"))
+                        clicked = True
+                        break
+                    except Exception:
+                        continue
+                if not clicked:
+                    try:
+                        self.backend.click_control(dlg_handle, ControlSpec(automation_id="1", control_type="Button"))
+                    except Exception:
+                        self.backend.send_keys(dlg_handle, "{ENTER}")
             elif attempt == 1:
                 try:
+                    want_low = {b.lower().replace("&", "") for b in ok_button_names}
                     ctrls = self.backend.inspect_controls(dlg_handle, max_depth=3, max_controls=80, control_type_filter="Button")
-                    ok_btn = next((c for c in ctrls if (c.get("name") or "").strip().lower() == "ok"), None)
+                    ok_btn = next(
+                        (
+                            c
+                            for c in ctrls
+                            if (c.get("name") or "").strip().lower().replace("&", "") in want_low
+                            or c.get("automation_id") == "1"
+                        ),
+                        None,
+                    )
                     if ok_btn:
                         self.backend.click_screen(int(ok_btn["center_x"]), int(ok_btn["center_y"]))
                     else:
@@ -2800,12 +2989,15 @@ class CmoreController:
 
             deadline = time.time() + (timeout / 3.0)
             while time.time() < deadline:
-                time.sleep(0.18)
-                cur2 = self.backend.get_active_dialog(main.handle, main.pid)
-                if cur2 is None or cur2.handle != dlg_handle:
+                time.sleep(0.14)
+                pop_st = _inspect_child_popup()
+                if pop_st == "__CLOSED__":
                     return True
-        cur3 = self.backend.get_active_dialog(main.handle, main.pid)
-        return cur3 is None or cur3.handle != dlg_handle
+                if pop_st is not None:
+                    return False
+                if not _is_target_open():
+                    return True
+        return not _is_target_open()
 
     def list_screens(self) -> dict[str, Any]:
         """List all HMI screens in the active EA7 project from Navigation pane."""
@@ -2960,23 +3152,23 @@ class CmoreController:
 
         if act == "new":
             self.backend.bring_to_foreground(main.handle)
-            self.backend.post_menu_command(main.handle, CMORE_MENU_COMMANDS["screen.new"])  # 40173
+            self.backend.post_menu_command(main.handle, CMORE_MENU_COMMANDS["screen.new"])  # 40173 -> Dlg 333
             dlg = self._wait_for_dialog(main, timeout=4.0)
             if dlg is None:
                 raise UIAutomationError("New Screen dialog (40173) did not appear.")
+            # Verified EA-PGM Dlg 333 ('New Screen') control IDs:
+            #   cid=1311 = Screen Number:, cid=1312 = Screen Name:, cid=1314 = Screen Description:
             hctrls = self.backend._enum_hwnd_controls(dlg.handle, visible_only=True)  # type: ignore[attr-defined]
             edits = sorted([c for c in hctrls if c.enabled and c.class_name == "Edit"], key=lambda c: c.rect.top)
-            # In C-more 2.78 New Screen dialog (#32770): Edit[0] = Screen Name, Edit[1] = Screen Number (or cid=1320 Name, 1321 Number, 1322 Description)
-            for ed in edits:
-                val_cur = ed.text.strip()
-                if screen_number is not None and val_cur.isdigit():
-                    self.backend._set_vcl_edit_text(ed, str(int(screen_number)))  # type: ignore[attr-defined]
-                elif name is not None and not val_cur.isdigit() and ed == edits[0]:
-                    self.backend._set_vcl_edit_text(ed, str(name))  # type: ignore[attr-defined]
-            if description is not None and len(edits) >= 2:
-                desc_ed = next((c for c in edits if c.ctrl_id == 1322), edits[-1] if not edits[-1].text.strip().isdigit() else None)
-                if desc_ed is not None:
-                    self.backend._set_vcl_edit_text(desc_ed, str(description))  # type: ignore[attr-defined]
+            ed_num = next((c for c in edits if c.ctrl_id == 1311), edits[0] if len(edits) >= 1 else None)
+            ed_name = next((c for c in edits if c.ctrl_id == 1312), edits[1] if len(edits) >= 2 else None)
+            ed_desc = next((c for c in edits if c.ctrl_id == 1314), edits[2] if len(edits) >= 3 else None)
+            if screen_number is not None and ed_num is not None:
+                self.backend._set_vcl_edit_text(ed_num, str(int(screen_number)))  # type: ignore[attr-defined]
+            if name is not None and ed_name is not None:
+                self.backend._set_vcl_edit_text(ed_name, str(name))  # type: ignore[attr-defined]
+            if description is not None and ed_desc is not None:
+                self.backend._set_vcl_edit_text(ed_desc, str(description))  # type: ignore[attr-defined]
             self._confirm_dialog_ok_and_wait_closed(main, dlg.handle, timeout=3.0)
             time.sleep(0.35)
             self._dismiss_dialogs(main, max_rounds=2)
@@ -3124,39 +3316,81 @@ class CmoreController:
             actions.append(f"switched_to:{screen_number}")
             main = self._require_main_window()
 
-        if name is not None or description is not None:
-            self.backend.post_menu_command(main.handle, CMORE_MENU_COMMANDS["screen.rename"])
+        active_sn_cfg = screen_number if screen_number is not None else parse_cmore_window_title(main.title).get("screen_number")
+
+        if name is not None:
+            # Focus Navigation screen list item first so Screen -> Rename (40218, EA-PGM Dlg 5021 'Rename Screen') targets active_sn_cfg
+            if not self._is_mock_backend():
+                self.backend.close_floating_property_panes(main.handle, main.pid)
+                detailed = self.backend.list_navigation_screens_detailed(main.handle, main.pid)
+                hit_s = next((s for s in detailed if int(s["screen_number"]) == int(active_sn_cfg or 0)), None)
+                if hit_s and hit_s.get("lv_hwnd"):
+                    pt = self.backend.get_win32_listview_item_screen_center(int(hit_s["lv_hwnd"]), main.pid, int(hit_s["row_index"]))  # type: ignore[attr-defined]
+                    if pt:
+                        self.backend.bring_to_foreground(main.handle)
+                        self.backend.click_screen(pt[0], pt[1])
+                        time.sleep(0.10)
+            self.backend.post_menu_command(main.handle, CMORE_MENU_COMMANDS["screen.rename"])  # 40218 -> Dlg 5021
             dlg = self._wait_for_dialog(main, timeout=4.0)
             if dlg is not None:
                 try:
-                    if name is not None:
-                        try:
-                            self.backend.set_control_text(dlg.handle, ControlSpec(automation_id="1320", control_type="Edit"), name)
-                        except Exception:
-                            self.backend.set_control_text(dlg.handle, ControlSpec(control_type="Edit", found_index=0), name)
+                    # Verified EA-PGM Dlg 5021 ('Rename Screen'):
+                    #   From: cid=1317 (Screen Number), cid=1319 (Screen Name)
+                    #   To  : cid=1320 (Screen Number), cid=1322 (Screen Name)
+                    #   Btn : cid=1 ('Rename')
+                    if not self._is_mock_backend():
+                        hctrls_rn = self.backend._enum_hwnd_controls(dlg.handle, visible_only=True)  # type: ignore[attr-defined]
+                        if active_sn_cfg is not None:
+                            for cid_sn in (1317, 1320):
+                                ed_sn = next((c for c in hctrls_rn if c.ctrl_id == cid_sn and c.enabled), None)
+                                if ed_sn is not None and ed_sn.text.strip() != str(int(active_sn_cfg)):
+                                    self.backend._set_vcl_edit_text(ed_sn, str(int(active_sn_cfg)))  # type: ignore[attr-defined]
+                        ed_to_name = next(
+                            (c for c in hctrls_rn if c.ctrl_id in (1322, 1312) and c.enabled),
+                            None,
+                        )
+                        if ed_to_name is not None:
+                            self.backend._set_vcl_edit_text(ed_to_name, str(name))  # type: ignore[attr-defined]
+                        else:
+                            self.backend.set_control_text(dlg.handle, ControlSpec(automation_id="1322", control_type="Edit"), str(name))
+                    else:
+                        self.backend.set_control_text(dlg.handle, ControlSpec(automation_id="1322", control_type="Edit"), str(name))
+                    closed_rn = self._confirm_dialog_ok_and_wait_closed(
+                        main,
+                        dlg.handle,
+                        timeout=3.0,
+                        ok_button_names=("Rename", "&Rename", "OK", "&OK"),
+                    )
+                    if closed_rn:
                         actions.append(f"renamed:{name}")
-                    if description is not None:
-                        try:
-                            self.backend.set_control_text(dlg.handle, ControlSpec(automation_id="1322", control_type="Edit"), description)
-                        except Exception:
-                            self.backend.set_control_text(dlg.handle, ControlSpec(control_type="Edit", found_index=1), description)
-                        actions.append(f"description:{description}")
-                    self._confirm_dialog_ok_and_wait_closed(main, dlg.handle)
+                    else:
+                        self.backend.close_window(dlg.handle)
+                        self._dismiss_dialogs(main, max_rounds=2)
+                        actions.append(f"rename_warn:{self._last_dialog_error or 'dialog_did_not_close'}")
                 except Exception as exc:
+                    self.backend.close_window(dlg.handle)
+                    self._dismiss_dialogs(main, max_rounds=2)
                     actions.append(f"rename_warn:{exc}")
             time.sleep(0.22)
 
         bg_swatch = resolve_cmore_color_index(background_color)
-        if background_screen is not None or bg_swatch is not None or password_groups is not None:
-            self.backend.post_menu_command(main.handle, CMORE_MENU_COMMANDS["screen.option"])
+        if description is not None or background_screen is not None or bg_swatch is not None or password_groups is not None:
+            self.backend.post_menu_command(main.handle, CMORE_MENU_COMMANDS["screen.option"])  # 40223 -> Dlg 5022/5023/5024
             dlg = self._wait_for_dialog(main, timeout=4.0)
             if dlg is not None:
-                if bg_swatch is not None:
+                if description is not None or bg_swatch is not None:
                     try:
                         self.backend.click_control(dlg.handle, ControlSpec(name="General", control_type="TabItem"))
                         time.sleep(0.12)
                     except Exception:
                         pass
+                if description is not None:
+                    try:
+                        self.backend.set_control_text(dlg.handle, ControlSpec(automation_id="1314", control_type="Edit"), str(description))
+                        actions.append(f"description:{description}")
+                    except Exception as exc:
+                        actions.append(f"description_warn:{exc}")
+                if bg_swatch is not None:
                     try:
                         self.backend.click_control(dlg.handle, ControlSpec(automation_id="1316"))
                         time.sleep(0.15)
@@ -3783,6 +4017,20 @@ class CmoreController:
                 g = self.backend.read_selected_object_geometry_via_property_list(main.handle, main.pid)
                 if g.get("ok"):
                     geoms.append({"name": sel["selected"]["name"], "object_type": sel["selected"].get("object_type", "HMI Object"), **g})
+                elif all(k in sel["selected"] for k in ("x", "y", "width", "height")):
+                    s_fb = sel["selected"]
+                    geoms.append(
+                        {
+                            "name": s_fb["name"],
+                            "object_type": s_fb.get("object_type", "HMI Object"),
+                            "x": int(s_fb["x"]),
+                            "y": int(s_fb["y"]),
+                            "width": int(s_fb["width"]),
+                            "height": int(s_fb["height"]),
+                            "right": int(s_fb["x"]) + int(s_fb["width"]),
+                            "bottom": int(s_fb["y"]) + int(s_fb["height"]),
+                        }
+                    )
             if len(geoms) >= 3:
                 if act == "distribute_horizontally":
                     geoms.sort(key=lambda r: r["x"])
@@ -3842,15 +4090,99 @@ class CmoreController:
                 self.backend.close_floating_property_panes(main.handle, main.pid)
         else:
             centers: list[tuple[str, int, int]] = []
+            obj_geoms: list[dict[str, Any]] = []
             for nm in object_names:
                 sel = self._select_screen_object(main, nm)
                 if not sel.get("ok"):
                     return sel
                 g = self.backend.read_selected_object_geometry_via_property_list(main.handle, main.pid)
-                if g.get("ok") and ws:
-                    cx = int(round(ws["rect"]["left"] + (2 + g["x"] + g["width"] // 2) * dpi_scale))
-                    cy = int(round(ws["rect"]["top"] + (2 + g["y"] + g["height"] // 2) * dpi_scale))
-                    centers.append((nm, cx, cy))
+                s_obj = sel["selected"]
+                if g.get("ok"):
+                    gx, gy, gw, gh = int(g["x"]), int(g["y"]), int(g["width"]), int(g["height"])
+                elif all(k in s_obj for k in ("x", "y", "width", "height")):
+                    gx, gy, gw, gh = int(s_obj["x"]), int(s_obj["y"]), int(s_obj["width"]), int(s_obj["height"])
+                else:
+                    continue
+                obj_geoms.append(
+                    {
+                        "name": s_obj["name"],
+                        "object_type": s_obj.get("object_type", "HMI Object"),
+                        "x": gx,
+                        "y": gy,
+                        "width": gw,
+                        "height": gh,
+                        "right": gx + gw,
+                        "bottom": gy + gh,
+                    }
+                )
+                if ws:
+                    cx = int(round(ws["rect"]["left"] + (2 + gx + gw // 2) * dpi_scale))
+                    cy = int(round(ws["rect"]["top"] + (2 + gy + gh // 2) * dpi_scale))
+                    centers.append((s_obj["name"], cx, cy))
+
+            # Deterministic 1-pixel Property List alignment/sizing for align_* and same_* when >= 2 objects!
+            align_1px_actions = {
+                "edit.align.left",
+                "edit.align.right",
+                "edit.align.top",
+                "edit.align.bottom",
+                "edit.align.vertical_center",
+                "edit.align.horizontal_center",
+                "edit.align.same_width",
+                "edit.align.same_height",
+                "edit.align.same_size",
+            }
+            if act != "copy_to_screen" and cmd_lookup.get(act) in align_1px_actions and len(obj_geoms) >= 2 and not self._is_mock_backend():
+                self.backend.set_grid_options(main.handle, snap_to_grid=False)
+                anchor = obj_geoms[0]
+                ck = cmd_lookup[act]
+                for item_g in obj_geoms[1:]:
+                    upd_left: int | None = None
+                    upd_top: int | None = None
+                    upd_w: int | None = None
+                    upd_h: int | None = None
+                    if ck == "edit.align.left":
+                        upd_left = anchor["x"]
+                    elif ck == "edit.align.right":
+                        upd_left = anchor["right"] - item_g["width"]
+                    elif ck == "edit.align.top":
+                        upd_top = anchor["y"]
+                    elif ck == "edit.align.bottom":
+                        upd_top = anchor["bottom"] - item_g["height"]
+                    elif ck == "edit.align.vertical_center":
+                        upd_left = int(round((anchor["x"] + anchor["width"] / 2.0) - item_g["width"] / 2.0))
+                    elif ck == "edit.align.horizontal_center":
+                        upd_top = int(round((anchor["y"] + anchor["height"] / 2.0) - item_g["height"] / 2.0))
+                    elif ck == "edit.align.same_width":
+                        upd_w = anchor["width"]
+                    elif ck == "edit.align.same_height":
+                        upd_h = anchor["height"]
+                    elif ck == "edit.align.same_size":
+                        upd_w, upd_h = anchor["width"], anchor["height"]
+
+                    self._select_screen_object(main, item_g["name"])
+                    self.backend.set_selected_object_geometry_via_property_list(
+                        main.handle,
+                        main.pid,
+                        left=upd_left,
+                        top=upd_top,
+                        width=upd_w,
+                        height=upd_h,
+                    )
+                    if upd_left is not None:
+                        item_g["x"] = upd_left
+                    if upd_top is not None:
+                        item_g["y"] = upd_top
+                    if upd_w is not None:
+                        item_g["width"] = upd_w
+                    if upd_h is not None:
+                        item_g["height"] = upd_h
+                    self._upsert_cached_screen_object(active_sn, item_g)
+                self.backend.close_floating_property_panes(main.handle, main.pid)
+                selected_names = [g["name"] for g in obj_geoms]
+                self.safety.record_audit("cmore_arrange_screen_objects", target=act, details={"objects": selected_names})
+                return {"ok": True, "action": act, "command": ck, "method": "property_list_1px_exact", "selected_objects": selected_names}
+
             if not self._is_mock_backend():
                 self.backend.close_floating_property_panes(main.handle, main.pid)
             self.backend.bring_to_foreground(main.handle)
@@ -3859,12 +4191,14 @@ class CmoreController:
                     self.backend.click_screen(cx, cy)
                 else:
                     if hasattr(self.backend, "_user32") and self.backend._user32:  # type: ignore[attr-defined]
+                        self.backend._user32.keybd_event(0x10, 0, 0, 0)  # VK_SHIFT down (MFC multi-select)  # type: ignore[attr-defined]
                         self.backend._user32.keybd_event(0x11, 0, 0, 0)  # VK_CONTROL down  # type: ignore[attr-defined]
                         try:
-                            time.sleep(0.02)
+                            time.sleep(0.025)
                             self.backend.click_screen(cx, cy)
                         finally:
                             self.backend._user32.keybd_event(0x11, 0, 0x0002, 0)  # VK_CONTROL up  # type: ignore[attr-defined]
+                            self.backend._user32.keybd_event(0x10, 0, 0x0002, 0)  # VK_SHIFT up  # type: ignore[attr-defined]
                     else:
                         self.backend.click_screen(cx, cy)
                 selected_names.append(nm)
@@ -3967,7 +4301,7 @@ class CmoreController:
         backlight_tag: str | None = None,
         buzzer_tag: str | None = None,
     ) -> dict[str, Any]:
-        """Automate Setup -> PLC <-> Panel (WM_COMMAND 40320) across both tabs and verify TfrmPLCPanel closes."""
+        """Automate Setup -> PLC <-> Panel (WM_COMMAND 40320, VCL TfrmPLCPanel) across both tabs and verify clean closure."""
         self.safety.check_write_allowed(
             "cmore_configure_plc_to_panel", target="setup.plc_to_panel", is_live_panel_action=False
         )
@@ -3978,49 +4312,107 @@ class CmoreController:
             raise UIAutomationError("PLC <-> Panel dialog did not appear.")
 
         applied: list[str] = []
-        if current_screen_tag:
-            try:
-                self.backend.click_control(dlg.handle, ControlSpec(name_regex="Panel to PLC"))
-                time.sleep(0.2)
-            except Exception:
-                pass
-            try:
+
+        def _set_plc_panel_combo_by_top_row(row_idx: int, label: str, tag_val: str) -> None:
+            if self._is_mock_backend():
                 self.backend.set_tag_combo(
-                    dlg.handle, ControlSpec(control_type="ComboBox", found_index=0), current_screen_tag
+                    dlg.handle, ControlSpec(control_type="ComboBox", found_index=row_idx), tag_val
                 )
-                applied.append(f"current_screen_tag={current_screen_tag}")
+                applied.append(f"{label}={tag_val}")
+                return
+            # Delphi VCL TfrmPLCPanel enumerates TComboBox HWNDs in reverse Z-order; sort strictly by rect.top ascending!
+            from pywinauto.keyboard import send_keys as pwa_send_keys
+
+            combos = sorted(
+                [
+                    c
+                    for c in self.backend._enum_hwnd_controls(dlg.handle, visible_only=True)  # type: ignore[attr-defined]
+                    if c.enabled and "combo" in c.class_name.lower()
+                ],
+                key=lambda c: (c.rect.top, c.rect.left),
+            )
+            if row_idx >= len(combos):
+                applied.append(f"{label}_warn=combo_row_{row_idx}_not_found(count={len(combos)})")
+                return
+            cb_c = combos[row_idx]
+            # Focus combo first so Delphi cboTagEnter populates matching-datatype tags
+            cx = cb_c.rect.left + max(18, (cb_c.rect.right - cb_c.rect.left) // 3)
+            cy = (cb_c.rect.top + cb_c.rect.bottom) // 2
+            self.backend.bring_to_foreground(dlg.handle)
+            self.backend.click_screen(cx, cy)
+            time.sleep(0.05)
+            if self.backend._select_combo_hwnd_text(cb_c.hwnd, tag_val) >= 0:  # type: ignore[attr-defined]
+                pwa_send_keys("{TAB}", pause=0.01)
+                time.sleep(0.04)
+            else:
+                pwa_send_keys("^a{BACKSPACE}" + escape_pywinauto_keys(tag_val) + "{TAB}", pause=0.015)
+                time.sleep(0.05)
+            applied.append(f"{label}={tag_val}")
+
+        if current_screen_tag:
+            if not self._is_mock_backend():
+                self.backend._switch_vcl_tab(dlg.handle, "Panel to PLC")  # type: ignore[attr-defined]
+                time.sleep(0.15)
+            else:
+                try:
+                    self.backend.click_control(dlg.handle, ControlSpec(name_regex="Panel to PLC"))
+                except Exception:
+                    pass
+            try:
+                # Verified Dialog.dll :: TFRMPLCPANEL TabSheet1 ('Panel to PLC') row 0 (Top=40) = cboCurScr ('Current Screen (Word)')
+                _set_plc_panel_combo_by_top_row(0, "current_screen_tag", current_screen_tag)
             except Exception as exc:
                 applied.append(f"current_screen_tag_warn={exc}")
 
         if any((switch_screen_tag, backlight_tag, buzzer_tag)):
-            try:
-                self.backend.click_control(dlg.handle, ControlSpec(name_regex="PLC to Panel"))
-                time.sleep(0.25)
-            except Exception:
-                pass
-            for idx, (label, tag_val) in enumerate(
-                [
-                    ("switch_screen_tag", switch_screen_tag),
-                    ("backlight_tag", backlight_tag),
-                    ("buzzer_tag", buzzer_tag),
-                ]
+            if not self._is_mock_backend():
+                self.backend._switch_vcl_tab(dlg.handle, "PLC to Panel")  # type: ignore[attr-defined]
+                time.sleep(0.18)
+            else:
+                try:
+                    self.backend.click_control(dlg.handle, ControlSpec(name_regex="PLC to Panel"))
+                except Exception:
+                    pass
+            # Verified Dialog.dll :: TFRMPLCPANEL TabSheet2 ('PLC to Panel') top-to-bottom row layout:
+            #   row 0 (Top=40) : cboSwitchScr     -> Switch to Screen Number (Word)
+            #   row 1 (Top=94) : cboBeeper        -> Beep On/Off (Discrete)       [buzzer_tag]
+            #   row 6 (Top=364): cboStartScrSaver -> Start Screen Saver (Discrete) [backlight_tag]
+            for row_idx, label, tag_val in (
+                (0, "switch_screen_tag", switch_screen_tag),
+                (1, "buzzer_tag", buzzer_tag),
+                (6, "backlight_tag", backlight_tag),
             ):
                 if tag_val:
                     try:
-                        self.backend.set_tag_combo(
-                            dlg.handle, ControlSpec(control_type="ComboBox", found_index=idx), tag_val
-                        )
-                        applied.append(f"{label}={tag_val}")
+                        _set_plc_panel_combo_by_top_row(row_idx, label, tag_val)
                     except Exception as exc:
                         applied.append(f"{label}_warn={exc}")
 
         dialog_closed = self._confirm_dialog_ok_and_wait_closed(main, dlg.handle, timeout=3.5)
+        err_msg = self._last_dialog_error
+        if not dialog_closed:
+            # Never leak TfrmPLCPanel or an error modal on validation failure!
+            try:
+                self.backend.click_control(dlg.handle, ControlSpec(name="Cancel", control_type="Button"))
+            except Exception:
+                self.backend.close_window(dlg.handle)
+            time.sleep(0.20)
+            self._dismiss_dialogs(main, max_rounds=4)
+
         self.safety.record_audit(
             "cmore_configure_plc_to_panel",
             target="plc_to_panel",
-            details={"applied": applied, "dialog_closed": dialog_closed},
+            details={"applied": applied, "dialog_closed": dialog_closed, "error": err_msg},
         )
-        return {"ok": True, "dialog_closed": dialog_closed, "applied": applied, "state": self.get_state()}
+        out_res: dict[str, Any] = {
+            "ok": bool(dialog_closed),
+            "dialog_closed": bool(dialog_closed),
+            "applied": applied,
+            "state": self.get_state(),
+        }
+        if not dialog_closed:
+            out_res["error"] = err_msg or "PLC <-> Panel validation failed; dialog cancelled cleanly."
+        return out_res
 
     # -------------------------------------------------------------------------
     # Batch Object Placement (Direct WM_COMMAND 50001..50255 + Parts List Fallback + Multi-Tab VCL + 1px Property List)
@@ -4238,6 +4630,10 @@ class CmoreController:
             try:
                 if self.backend.get_active_dialog(main.handle, main.pid) is not None:
                     entry["pre_cleaned_dialogs"] = _force_close_stuck_dialogs()
+
+                # Close floating Property List opened by the previous object's 1px geometry step so it never occludes right-side canvas drops on 800x600+ panels!
+                if not self._is_mock_backend():
+                    self.backend.close_floating_property_panes(main.handle, main.pid)
 
                 drop_x = int(round(ws_left + (CANVAS_BORDER_LOGICAL_PX + item["x"]) * dpi_scale))
                 drop_y = int(round(ws_top + (CANVAS_BORDER_LOGICAL_PX + item["y"]) * dpi_scale))

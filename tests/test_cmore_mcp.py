@@ -1,4 +1,4 @@
-"""Comprehensive unit tests for C-more Programming Software Ver 2.78 SP2 (EA7 Series) MCP Server V6.0 (91 Tools)."""
+"""Comprehensive unit tests for C-more Programming Software Ver 2.78 SP2 (EA7 Series) MCP Server V6.1 (91 Tools)."""
 
 from __future__ import annotations
 
@@ -802,3 +802,58 @@ def test_v6_controller_workflows_mock(tmp_path: Path) -> None:
     assert ctrl.simulator_control("set_tag", tag_name="C0", value="ON")["value"] == "ON"
     assert ctrl.simulator_control("stop")["ok"] is True
     assert ctrl.close_project(exit_app=True)["ok"] is True
+
+
+def test_v61_zero_touch_interlocks_and_error_modal_recovery(tmp_path: Path) -> None:
+    cfg = ServerConfig(
+        backup_root=str(tmp_path / "b"),
+        audit_log_path=str(tmp_path / "a.jsonl"),
+        require_live_panel_confirmation=True,
+    )
+    safety = SafetyManager(cfg)
+    backend = MockUIABackend()
+    ctrl = CmoreController(cfg, safety, backend=backend)
+
+    # Finding #7: file.read_from_panel must enforce confirm_live_panel=True
+    with pytest.raises(SafetyViolationError, match="SAFETY INTERLOCK"):
+        ctrl.run_menu_command("file.read_from_panel", confirm_live_panel=False)
+    ok_read = ctrl.run_menu_command("file.read_from_panel", confirm_live_panel=True, wait_for_dialog_seconds=0)
+    assert ok_read["ok"] is True
+    assert (100100, 40445) in backend.command_log
+
+    # Finding #1: _confirm_dialog_ok_and_wait_closed detects spawned #32770 Error TAG-002 and cancels cleanly
+    orig_click = backend.click_control
+
+    def _click_spawning_error(handle: int, spec):
+        if handle == 777 and (spec.name or "").upper() == "OK":
+            backend.active_dialog = WindowInfo(
+                pid=4242,
+                handle=999,
+                title="Error TAG-002 : Tag Datatype does not match",
+                class_name="#32770",
+            )
+            return {"clicked": True, "method": "mock", "name": "OK"}
+        if handle == 999:
+            backend.active_dialog = WindowInfo(
+                pid=4242,
+                handle=777,
+                title="PLC <-> Panel",
+                class_name="TfrmPLCPanel",
+            )
+            return {"clicked": True, "method": "mock", "name": spec.name or "OK"}
+        return orig_click(handle, spec)
+
+    backend.click_control = _click_spawning_error  # type: ignore[method-assign]
+    backend.active_dialog = WindowInfo(pid=4242, handle=777, title="PLC <-> Panel", class_name="TfrmPLCPanel")
+    bad_res = ctrl.configure_plc_to_panel(switch_screen_tag="BAD_DISC_TAG")
+    assert bad_res["ok"] is False
+    assert bad_res["dialog_closed"] is False
+    assert "TAG-002" in bad_res["error"]
+    assert ctrl.get_state()["active_dialog"] is None
+
+    # Finding #4: configure_screen rename uses cid=1322 + 'Rename' button and Screen Option cid=1314 for description
+    backend.click_control = orig_click  # type: ignore[method-assign]
+    backend.active_dialog = WindowInfo(pid=4242, handle=601, title="Rename Screen", class_name="#32770")
+    rn_res = ctrl.configure_screen(name="COMMON NAV BAR")
+    assert rn_res["ok"] is True
+    assert "renamed:COMMON NAV BAR" in rn_res["actions"]

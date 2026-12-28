@@ -1,10 +1,10 @@
-"""Build self-contained Windows 11 V6.0 single-file installer and revision/SHA-256 history into dist/.
+"""Build self-contained Windows 11 V6.1 single-file installer and revision/SHA-256 history into dist/.
 
 Matches the exact Do-more Designer MCP & C-more EA9 MCP packaging conventions:
-  1. dist/C-more-2.78SP2-MCP-InstallerV6.0.cmd
+  1. dist/C-more-2.78SP2-MCP-InstallerV6.1.cmd
      Single-file self-extracting Windows 11 installer (pure ASCII + CRLF,
      SHA-256 verified embedded payload, launches scripts/SmartInstaller.ps1 directly).
-  2. dist/C-more-2.78SP2-MCP-InstallerV6.0-Revision-Notes--And-SHA256-Hashes.txt
+  2. dist/C-more-2.78SP2-MCP-InstallerV6.1-Revision-Notes--And-SHA256-Hashes.txt
      Complete revision notes history and SHA-256 hashes (pure ASCII + CRLF).
 """
 
@@ -19,8 +19,8 @@ import textwrap
 import zipfile
 from pathlib import Path
 
-RELEASE_VERSION = "V6.0"
-PACKAGE_VERSION = "6.0.0"
+RELEASE_VERSION = "V6.1"
+PACKAGE_VERSION = "6.1.0"
 PAYLOAD_BEGIN = ":::CMORE_PAYLOAD_ZIP_BEGIN:::"
 PAYLOAD_END = ":::CMORE_PAYLOAD_ZIP_END:::"
 
@@ -30,6 +30,8 @@ REVISION_NOTES_FILENAME = (
 )
 
 LEGACY_DIST_FILENAMES = {
+    "C-more-2.78SP2-MCP-InstallerV6.0.cmd",
+    "C-more-2.78SP2-MCP-InstallerV6.0-Revision-Notes--And-SHA256-Hashes.txt",
     "C-more-2.78SP2-MCP-InstallerV5.1.cmd",
     "C-more-2.78SP2-MCP-InstallerV5.1-Revision-Notes--And-SHA256-Hashes.txt",
     "C-more-2.78SP2-MCP-InstallerV5.0.cmd",
@@ -132,7 +134,7 @@ def build_zip_payload_bytes(
     with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
         for src_path, arcname in entries:
             data = _normalize_bytes(src_path)
-            zi = zipfile.ZipInfo(arcname, date_time=(2026, 12, 27, 0, 0, 0))
+            zi = zipfile.ZipInfo(arcname, date_time=(2026, 12, 28, 0, 0, 0))
             zi.compress_type = zipfile.ZIP_DEFLATED
             zi.external_attr = 0o644 << 16
             zf.writestr(zi, data)
@@ -244,7 +246,7 @@ def format_revision_notes_and_hashes(
         "C-MORE PROGRAMMING SOFTWARE VER 2.78 SP2 MCP SERVER (WINDOWS 11)",
         f"INSTALLER {RELEASE_VERSION} -- REVISION NOTES HISTORY & SHA-256 HASHES",
         "================================================================================",
-        "Release Date      : 2026-12-27",
+        "Release Date      : 2026-12-28",
         f"Current Version   : {RELEASE_VERSION} (Package v{PACKAGE_VERSION} -- 91 Tools, 4 Resources, 3 Prompts)",
         f"Installer File    : {SINGLE_FILE_FILENAME}",
         "Privilege Model   : Standard User (Medium Integrity / Zero UAC Elevation Required)",
@@ -271,13 +273,70 @@ def format_revision_notes_and_hashes(
         "================================================================================",
         "",
         "--------------------------------------------------------------------------------",
-        "VERSION 6.0 (2026-12-27) -- Full 91-Tool Parity with C-more 6.8 EA9 MCP v2.5.0",
+        "VERSION 6.1 (2026-12-28) -- 91/91 Zero-Touch Live Verification Hardening",
         "--------------------------------------------------------------------------------",
         "File Names & SHA-256 Hashes:",
         f"  * {SINGLE_FILE_FILENAME} ({cmd_size_bytes:,} bytes)",
         f"      SHA-256          : {cmd_sha256}",
         f"      Embedded Payload : {payload_sha256}",
         f"  * {REVISION_NOTES_FILENAME}",
+        "  * Standalone .zip    : Not generated (single-file .cmd only)",
+        "",
+        "Changes in V6.1 (All 7 Live 91-Tool Audit Findings Resolved -- 91/91 Zero-Touch):",
+        "  1. [P0] cmore_configure_plc_to_panel VCL TComboBox Order & Error Modal Guard:",
+        "     - Sorted visible TComboBox HWNDs strictly by rect.top ascending on both",
+        "       'Panel to PLC' (row 0 cboCurScr) and 'PLC to Panel' (row 0 cboSwitchScr,",
+        "       row 1 cboBeeper [buzzer_tag], row 6 cboStartScrSaver [backlight_tag]),",
+        "       eliminating reverse Delphi Z-order datatype mismatches (Error TAG-002).",
+        "     - Hardened _confirm_dialog_ok_and_wait_closed() to check IsWindowVisible()",
+        "       directly on dlg_handle and detect/dismiss/report owned #32770 error",
+        "       popups while cancelling TfrmPLCPanel cleanly with zero modal leaks.",
+        "  2. [P0] cmore_import_project_data ComDlg32 cid=1152 & Dlg 5069 Automation:",
+        "     - Added Edit cid=1152 detection on the initial #32770 Open dialog (40297)",
+        "       and fail-fast validation when no source .eap is selected.",
+        "     - Automated EA-PGM Dlg 5069 ('Import Project Data'): checks Screen Data",
+        "       (cid=1444), selects all or filtered screens via LBS_MULTIPLESEL ListBox",
+        "       LB_SETSEL (cid=1308), checks Tag/Message/Event/AddressBook/Recipe DB",
+        "       checkboxes (cids 1708..1714), and confirms post-import popups.",
+        "  3. [P1] cmore_simulator_control set_tag SubItem Column 3 & 4K HiDPI Tap Hold:",
+        "     - Added get_win32_listview_subitem_screen_center() via LVM_GETSUBITEMRECT",
+        "       so set_tag double-clicks Column 3 ('Value') in EA-Run SysListView32",
+        "       (cid=1005) and drives inline Edit / Discrete toggles deterministically.",
+        "     - Eliminated ClientToScreen 96-DPI virtualization drift on DPI-unaware",
+        "       EA-Run.exe at 4K 250% HiDPI and added a 60ms LBUTTONDOWN->LBUTTONUP",
+        "       touch hold so HMI buttons actuate reliably on the very first tap.",
+        "  4. [P1] cmore_manage_screen & cmore_configure_screen Verified Control IDs:",
+        "     - Targeted EA-PGM Dlg 333 ('New Screen', 40173) exact Edit IDs: cid=1311",
+        "       (Screen Number), cid=1312 (Screen Name), and cid=1314 (Description).",
+        "     - Targeted EA-PGM Dlg 5021 ('Rename Screen', 40218) cid=1322 (To Screen",
+        "       Name) + cid=1 ('Rename' button) after focusing Navigation, and routed",
+        "       description updates to Screen Option (40223) General tab cid=1314.",
+        "  5. [P1] cmore_place_objects_batch Canvas Occlusion, Set Language & Multi-Pen:",
+        "     - Closed floating Property List (40437) prior to each object's canvas drop",
+        "       so right-side drops on 800x600 / 1024x768 panels are never intercepted.",
+        "     - Fixed TfrmSetLanguage cmbPanelLanguage ('1 - English', '2 - Spanish')",
+        "       slot selection + CBN_SELCHANGE notification.",
+        "     - Fixed TfrmLineTrendGraph multi-pen binding across cmbTag1Name..16Name by",
+        "       focusing each row first (firing PenTagComboBoxEnter lazy item load)",
+        "       followed by TAB (firing PenTagComboBoxExit to enable the next pen row).",
+        "  6. [P2] cmore_arrange_screen_objects 1px Alignment & Property List Cache:",
+        "     - Applied deterministic scroll replay for all item counts in Property List",
+        "       _locate_property_list_position_rows(), invalidated cache on object/pane",
+        "       switches, retried fresh header scan if any of the 4 Position cells read",
+        "       None, and added exact 1px Property List execution for align_* & same_*.",
+        "  7. [P2] cmore_read_from_panel Safety Interlock Alignment:",
+        "     - Added 'file.read_from_panel' (40445) to LIVE_PANEL_MUTATION_COMMANDS so",
+        "       cmore_read_from_panel(confirm_live_panel=False) enforces SAFETY INTERLOCK",
+        "       consistently with its tool schema and cmore_transfer_to_panel.",
+        "",
+        "--------------------------------------------------------------------------------",
+        "VERSION 6.0 (2026-12-27) -- Full 91-Tool Parity with C-more 6.8 EA9 MCP v2.5.0",
+        "--------------------------------------------------------------------------------",
+        "File Names & SHA-256 Hashes:",
+        "  * C-more-2.78SP2-MCP-InstallerV6.0.cmd (313,542 bytes)",
+        "      SHA-256          : cb4bd6f75a1603bbacdd6b1bdea3409a4a606e481c260d27574278c1d5862764",
+        "      Embedded Payload : 6e8f5b1888c309499ad49b0f4c6375204a3706677aeabb6dd52f4f5f11b0327d",
+        "  * C-more-2.78SP2-MCP-InstallerV6.0-Revision-Notes--And-SHA256-Hashes.txt",
         "  * Standalone .zip    : Not generated (single-file .cmd only)",
         "",
         "Changes in V6.0 (41 -> 91 Tools, 100% Live Zero-Touch Verified on EA-PGM & EA-Run v2.78.2.0):",
@@ -656,7 +715,7 @@ def build_all(
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(
-        description="Build Windows 11 single-file V6.0 installer and revision/SHA-256 history for C-more Ver 2.78 SP2 MCP."
+        description="Build Windows 11 single-file V6.1 installer and revision/SHA-256 history for C-more Ver 2.78 SP2 MCP."
     )
     parser.add_argument(
         "--repo-root",

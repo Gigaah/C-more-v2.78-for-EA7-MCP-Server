@@ -1,32 +1,89 @@
 ================================================================================
 C-MORE PROGRAMMING SOFTWARE VER 2.78 SP2 MCP SERVER (WINDOWS 11)
-INSTALLER V6.0 -- REVISION NOTES HISTORY & SHA-256 HASHES
+INSTALLER V6.1 -- REVISION NOTES HISTORY & SHA-256 HASHES
 ================================================================================
-Release Date      : 2026-12-27
-Current Version   : V6.0 (Package v6.0.0 -- 91 Tools, 4 Resources, 3 Prompts)
-Installer File    : C-more-2.78SP2-MCP-InstallerV6.0.cmd
+Release Date      : 2026-12-28
+Current Version   : V6.1 (Package v6.1.0 -- 91 Tools, 4 Resources, 3 Prompts)
+Installer File    : C-more-2.78SP2-MCP-InstallerV6.1.cmd
 Privilege Model   : Standard User (Medium Integrity / Zero UAC Elevation Required)
 Target Platform   : Windows 11 (64-bit) + AutomationDirect C-more Ver 2.78 SP2
 ================================================================================
 
-CURRENT RELEASE (V6.0) SHA-256 CHECKSUMS
+CURRENT RELEASE (V6.1) SHA-256 CHECKSUMS
 ----------------------------------------
-cb4bd6f75a1603bbacdd6b1bdea3409a4a606e481c260d27574278c1d5862764  C-more-2.78SP2-MCP-InstallerV6.0.cmd
-  File Size                  : 313,542 bytes
-  Embedded Payload SHA-256   : 6e8f5b1888c309499ad49b0f4c6375204a3706677aeabb6dd52f4f5f11b0327d
-  Embedded Payload Size      : 227,506 bytes (27 bundled files)
+9b3a2cd0e3b044d3c0b570aea5fcebdc8412d7829d3ea6463a32adf36b4bc037  C-more-2.78SP2-MCP-InstallerV6.1.cmd
+  File Size                  : 328,338 bytes
+  Embedded Payload SHA-256   : 28593d28ff72676cb39c5d650474727829a8e4bbef0aaa1a9271df0457940e72
+  Embedded Payload Size      : 238,318 bytes (27 bundled files)
 
 Windows PowerShell Verification Command:
-  Get-FileHash .\C-more-2.78SP2-MCP-InstallerV6.0.cmd -Algorithm SHA256
+  Get-FileHash .\C-more-2.78SP2-MCP-InstallerV6.1.cmd -Algorithm SHA256
 
 Packaging Note (V1.0+):
   No separate .zip archive is generated because the single-file self-extracting
-  installer (C-more-2.78SP2-MCP-InstallerV6.0.cmd) already embeds and SHA-256
+  installer (C-more-2.78SP2-MCP-InstallerV6.1.cmd) already embeds and SHA-256
   verifies the complete archive automatically before launching SmartInstaller.ps1.
 
 ================================================================================
-COMPLETE REVISION HISTORY & PRIOR VERSION SHA-256 HASHES (V6.0 -> V1.0)
+COMPLETE REVISION HISTORY & PRIOR VERSION SHA-256 HASHES (V6.1 -> V1.0)
 ================================================================================
+
+--------------------------------------------------------------------------------
+VERSION 6.1 (2026-12-28) -- 91/91 Zero-Touch Live Verification Hardening
+--------------------------------------------------------------------------------
+File Names & SHA-256 Hashes:
+  * C-more-2.78SP2-MCP-InstallerV6.1.cmd (328,338 bytes)
+      SHA-256          : 9b3a2cd0e3b044d3c0b570aea5fcebdc8412d7829d3ea6463a32adf36b4bc037
+      Embedded Payload : 28593d28ff72676cb39c5d650474727829a8e4bbef0aaa1a9271df0457940e72
+  * C-more-2.78SP2-MCP-InstallerV6.1-Revision-Notes--And-SHA256-Hashes.txt
+  * Standalone .zip    : Not generated (single-file .cmd only)
+
+Changes in V6.1 (All 7 Live 91-Tool Audit Findings Resolved -- 91/91 Zero-Touch):
+  1. [P0] cmore_configure_plc_to_panel VCL TComboBox Order & Error Modal Guard:
+     - Sorted visible TComboBox HWNDs strictly by rect.top ascending on both
+       'Panel to PLC' (row 0 cboCurScr) and 'PLC to Panel' (row 0 cboSwitchScr,
+       row 1 cboBeeper [buzzer_tag], row 6 cboStartScrSaver [backlight_tag]),
+       eliminating reverse Delphi Z-order datatype mismatches (Error TAG-002).
+     - Hardened _confirm_dialog_ok_and_wait_closed() to check IsWindowVisible()
+       directly on dlg_handle and detect/dismiss/report owned #32770 error
+       popups while cancelling TfrmPLCPanel cleanly with zero modal leaks.
+  2. [P0] cmore_import_project_data ComDlg32 cid=1152 & Dlg 5069 Automation:
+     - Added Edit cid=1152 detection on the initial #32770 Open dialog (40297)
+       and fail-fast validation when no source .eap is selected.
+     - Automated EA-PGM Dlg 5069 ('Import Project Data'): checks Screen Data
+       (cid=1444), selects all or filtered screens via LBS_MULTIPLESEL ListBox
+       LB_SETSEL (cid=1308), checks Tag/Message/Event/AddressBook/Recipe DB
+       checkboxes (cids 1708..1714), and confirms post-import popups.
+  3. [P1] cmore_simulator_control set_tag SubItem Column 3 & 4K HiDPI Tap Hold:
+     - Added get_win32_listview_subitem_screen_center() via LVM_GETSUBITEMRECT
+       so set_tag double-clicks Column 3 ('Value') in EA-Run SysListView32
+       (cid=1005) and drives inline Edit / Discrete toggles deterministically.
+     - Eliminated ClientToScreen 96-DPI virtualization drift on DPI-unaware
+       EA-Run.exe at 4K 250% HiDPI and added a 60ms LBUTTONDOWN->LBUTTONUP
+       touch hold so HMI buttons actuate reliably on the very first tap.
+  4. [P1] cmore_manage_screen & cmore_configure_screen Verified Control IDs:
+     - Targeted EA-PGM Dlg 333 ('New Screen', 40173) exact Edit IDs: cid=1311
+       (Screen Number), cid=1312 (Screen Name), and cid=1314 (Description).
+     - Targeted EA-PGM Dlg 5021 ('Rename Screen', 40218) cid=1322 (To Screen
+       Name) + cid=1 ('Rename' button) after focusing Navigation, and routed
+       description updates to Screen Option (40223) General tab cid=1314.
+  5. [P1] cmore_place_objects_batch Canvas Occlusion, Set Language & Multi-Pen:
+     - Closed floating Property List (40437) prior to each object's canvas drop
+       so right-side drops on 800x600 / 1024x768 panels are never intercepted.
+     - Fixed TfrmSetLanguage cmbPanelLanguage ('1 - English', '2 - Spanish')
+       slot selection + CBN_SELCHANGE notification.
+     - Fixed TfrmLineTrendGraph multi-pen binding across cmbTag1Name..16Name by
+       focusing each row first (firing PenTagComboBoxEnter lazy item load)
+       followed by TAB (firing PenTagComboBoxExit to enable the next pen row).
+  6. [P2] cmore_arrange_screen_objects 1px Alignment & Property List Cache:
+     - Applied deterministic scroll replay for all item counts in Property List
+       _locate_property_list_position_rows(), invalidated cache on object/pane
+       switches, retried fresh header scan if any of the 4 Position cells read
+       None, and added exact 1px Property List execution for align_* & same_*.
+  7. [P2] cmore_read_from_panel Safety Interlock Alignment:
+     - Added 'file.read_from_panel' (40445) to LIVE_PANEL_MUTATION_COMMANDS so
+       cmore_read_from_panel(confirm_live_panel=False) enforces SAFETY INTERLOCK
+       consistently with its tool schema and cmore_transfer_to_panel.
 
 --------------------------------------------------------------------------------
 VERSION 6.0 (2026-12-27) -- Full 91-Tool Parity with C-more 6.8 EA9 MCP v2.5.0
