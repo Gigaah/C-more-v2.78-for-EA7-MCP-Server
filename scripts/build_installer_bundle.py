@@ -1,10 +1,10 @@
-"""Build self-contained Windows 11 V6.1 single-file installer and revision/SHA-256 history into dist/.
+"""Build self-contained Windows 11 V6.2 single-file installer and revision/SHA-256 history into dist/.
 
 Matches the exact Do-more Designer MCP & C-more EA9 MCP packaging conventions:
-  1. dist/C-more-2.78SP2-MCP-InstallerV6.1.cmd
+  1. dist/C-more-2.78SP2-MCP-InstallerV6.2.cmd
      Single-file self-extracting Windows 11 installer (pure ASCII + CRLF,
      SHA-256 verified embedded payload, launches scripts/SmartInstaller.ps1 directly).
-  2. dist/C-more-2.78SP2-MCP-InstallerV6.1-Revision-Notes--And-SHA256-Hashes.txt
+  2. dist/C-more-2.78SP2-MCP-InstallerV6.2-Revision-Notes--And-SHA256-Hashes.txt
      Complete revision notes history and SHA-256 hashes (pure ASCII + CRLF).
 """
 
@@ -19,8 +19,8 @@ import textwrap
 import zipfile
 from pathlib import Path
 
-RELEASE_VERSION = "V6.1"
-PACKAGE_VERSION = "6.1.0"
+RELEASE_VERSION = "V6.2"
+PACKAGE_VERSION = "6.2.0"
 PAYLOAD_BEGIN = ":::CMORE_PAYLOAD_ZIP_BEGIN:::"
 PAYLOAD_END = ":::CMORE_PAYLOAD_ZIP_END:::"
 
@@ -30,6 +30,8 @@ REVISION_NOTES_FILENAME = (
 )
 
 LEGACY_DIST_FILENAMES = {
+    "C-more-2.78SP2-MCP-InstallerV6.1.cmd",
+    "C-more-2.78SP2-MCP-InstallerV6.1-Revision-Notes--And-SHA256-Hashes.txt",
     "C-more-2.78SP2-MCP-InstallerV6.0.cmd",
     "C-more-2.78SP2-MCP-InstallerV6.0-Revision-Notes--And-SHA256-Hashes.txt",
     "C-more-2.78SP2-MCP-InstallerV5.1.cmd",
@@ -273,13 +275,51 @@ def format_revision_notes_and_hashes(
         "================================================================================",
         "",
         "--------------------------------------------------------------------------------",
-        "VERSION 6.1 (2026-12-28) -- 91/91 Zero-Touch Live Verification Hardening",
+        "VERSION 6.2 (2026-12-28) -- Strict 100.0% Zero-Touch HiDPI & VCL Surgical Hardening",
         "--------------------------------------------------------------------------------",
         "File Names & SHA-256 Hashes:",
         f"  * {SINGLE_FILE_FILENAME} ({cmd_size_bytes:,} bytes)",
         f"      SHA-256          : {cmd_sha256}",
         f"      Embedded Payload : {payload_sha256}",
         f"  * {REVISION_NOTES_FILENAME}",
+        "  * Standalone .zip    : Not generated (single-file .cmd only)",
+        "",
+        "Changes in V6.2 (All 4 Live End-to-End Audit Patches Applied -- 91/91 Zero-Touch):",
+        "  1. [HIGH] cmore_simulator_control set_tag 250% HiDPI Scrollbar Fix & Security Keypad:",
+        "     - Fixed get_win32_listview_subitem_screen_center() to compute true client",
+        "       origin via WS_EX_CLIENTEDGE / WS_BORDER instead of (ww_phys - cw_phys)//2",
+        "       (which included the 42px WS_VSCROLL scrollbar), clamped cx left of the",
+        "       vertical scrollbar, added LVM_SCROLL (+400/-400) horizontal scrolling,",
+        "       and verified readback before returning ok=True (with before/after values).",
+        "     - Added binary-verified EA7 Keypad_Password.scr (200x200 logical client",
+        "       rect) touch-keypad automation for #32770 'Enter Security Code' in",
+        "       enter_password, plus password_prompt_open detection in switch_screen.",
+        "  2. [MEDIUM] cmore_place_objects_batch Thumbwheel & Multi-State Indicator:",
+        "     - Excluded TfrmThumbwheel.cmbDataType ('Unsigned Decimal', 'Hex', 'BCD')",
+        "       from _get_wide_tag_combos() and read_vcl_object_dialog() so cmbTag is",
+        "       always targeted accurately, with automatic BCD format selection.",
+        "     - Fixed TfrmMultiStateIndicator ('Message' tab): toggles General tab",
+        "       optBitNumber / optMsgNumber reliably, clicks btnIns ('Add New'),",
+        "       populates edtMsgNo / cmbBitNo and TTntRichEdit reMessage without",
+        "       triggering 'Set Attributes' / 'Change Attributes' sub-dialogs.",
+        "  3. [LOW] cmore_get_project_diagnostics & cmore_audit_project Data Accuracy:",
+        "     - Populated tag_counts directly from _inspect_tag_database_inventory()",
+        "       (total_user_tags, used_user_tags, unused_user_tags, unused_tag_names).",
+        "     - Fixed Project Memory (40443) SysListView32 [No., Item, Size] column",
+        "       alignment in runtime_memory.breakdown.",
+        "  4. [LOW] cmore_inspect_ui & cmore_ui_action Simulator Target Support:",
+        "     - Added _resolve_ui_target_window() supporting 'simulator' /",
+        "       'simulator_display', 'simulator_tags' / 'simulator_control', and",
+        "       'simulator_dialog' across both cmore_inspect_ui and cmore_ui_action.",
+        "",
+        "--------------------------------------------------------------------------------",
+        "VERSION 6.1 (2026-12-28) -- 91/91 Zero-Touch Live Verification Hardening",
+        "--------------------------------------------------------------------------------",
+        "File Names & SHA-256 Hashes:",
+        "  * C-more-2.78SP2-MCP-InstallerV6.1.cmd (328,338 bytes)",
+        "      SHA-256          : 9b3a2cd0e3b044d3c0b570aea5fcebdc8412d7829d3ea6463a32adf36b4bc037",
+        "      Embedded Payload : 28593d28ff72676cb39c5d650474727829a8e4bbef0aaa1a9271df0457940e72",
+        "  * C-more-2.78SP2-MCP-InstallerV6.1-Revision-Notes--And-SHA256-Hashes.txt",
         "  * Standalone .zip    : Not generated (single-file .cmd only)",
         "",
         "Changes in V6.1 (All 7 Live 91-Tool Audit Findings Resolved -- 91/91 Zero-Touch):",
@@ -715,7 +755,7 @@ def build_all(
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(
-        description="Build Windows 11 single-file V6.1 installer and revision/SHA-256 history for C-more Ver 2.78 SP2 MCP."
+        description="Build Windows 11 single-file V6.2 installer and revision/SHA-256 history for C-more Ver 2.78 SP2 MCP."
     )
     parser.add_argument(
         "--repo-root",

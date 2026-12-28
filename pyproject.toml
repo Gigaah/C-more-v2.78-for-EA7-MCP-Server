@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "cmore-programmer-mcp"
-version = "6.1.0"
+version = "6.2.0"
 description = "Windows 11 MCP Server for AutomationDirect C-more Programming Software Ver 2.78 SP2 (EA7 Series: 91 Tools, BIFF8 .XLS & Recipe .CSV Engines, Do-more/CLICK/Productivity/Rockwell L5K Tag Bridges, Multi-Tab Win32/VCL HiDPI UI Automation & Interactive Simulator Control)."
 readme = "README.md"
 license = { text = "MIT" }

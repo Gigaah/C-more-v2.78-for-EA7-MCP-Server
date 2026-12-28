@@ -1,23 +1,23 @@
 # C-more v2.78 for EA7 MCP Server
 
-Production Windows 11 **Model Context Protocol (MCP)** server (`v6.1.0` — **91 tools, 4 resources, 3 prompts**) for automating **AutomationDirect C-more Programming Software Ver 2.78 SP2** (`EA-PGM.exe` `v2.78.2.0` & `EA-Run.exe` Project Simulator) across all **12 C-more EA7 Series Touch Panels** (`EA7-S6M-R`, `EA7-S6M`, `EA7-S6C-R`, `EA7-S6C`, `EA7-T6CL-R`, `EA7-T6CL`, `EA7-T6C`, `EA7-T8C`, `EA7-T10C`, `EA7-T12C`, `EA7-T15C`, `EA7-T15C(VGA)`) in **Google Antigravity**, Claude Desktop, and Cursor.
+Production Windows 11 **Model Context Protocol (MCP)** server (`v6.2.0` — **91 tools, 4 resources, 3 prompts**) for automating **AutomationDirect C-more Programming Software Ver 2.78 SP2** (`EA-PGM.exe` `v2.78.2.0` & `EA-Run.exe` Project Simulator) across all **12 C-more EA7 Series Touch Panels** (`EA7-S6M-R`, `EA7-S6M`, `EA7-S6C-R`, `EA7-S6C`, `EA7-T6CL-R`, `EA7-T6CL`, `EA7-T6C`, `EA7-T8C`, `EA7-T10C`, `EA7-T12C`, `EA7-T15C`, `EA7-T15C(VGA)`) in **Google Antigravity**, Claude Desktop, and Cursor.
 
-`V6.1` delivers **100% zero-touch operation across all 91 MCP tools and 4 knowledge resources** (full feature parity with the **C-more 6.8 EA9 MCP Server (`v2.5.0`)**), engineered natively for C-more 2.78 SP2's `.eap` projects, direct Win32 object creation commands (`50001..50255`), Borland Delphi VCL (`OBJPPG_EA*.dll`) multi-tab property dialogs, floating `PropList.dll` 1-pixel `Property List`, BIFF8 `.XLS` & UTF-16LE Recipe Sheet databases, `CF1`/`CF2`/`USB` data logging, and interactive `EA-Run.exe` simulation.
+`V6.2` delivers **100% zero-touch operation across all 91 MCP tools and 4 knowledge resources** (full feature parity with the **C-more 6.8 EA9 MCP Server (`v2.5.0`)**), engineered natively for C-more 2.78 SP2's `.eap` projects, direct Win32 object creation commands (`50001..50255`), Borland Delphi VCL (`OBJPPG_EA*.dll`) multi-tab property dialogs, floating `PropList.dll` 1-pixel `Property List`, BIFF8 `.XLS` & UTF-16LE Recipe Sheet databases, `CF1`/`CF2`/`USB` data logging, and interactive `EA-Run.exe` simulation.
 
 Coexists cleanly alongside **`cmore-ea9-programmer`** (C-more 6.8 EA9, port `8767`) and **`domore-designer-brx`** using dedicated install directory `%LOCALAPPDATA%\C-more-Programmer-MCP`, MCP server key `cmore-programmer`, and HTTP bridge port `8766`.
 
 ---
 
-## One-Click Windows 11 Installation (`V6.1`)
+## One-Click Windows 11 Installation (`V6.2`)
 
 Double-click the single-file self-extracting installer in [`dist/`](dist/) (runs as a standard Windows user — **zero UAC elevation required**):
 
-- **Installer:** [`dist/C-more-2.78SP2-MCP-InstallerV6.1.cmd`](dist/C-more-2.78SP2-MCP-InstallerV6.1.cmd)
-- **Revision & Checksum History:** [`dist/C-more-2.78SP2-MCP-InstallerV6.1-Revision-Notes--And-SHA256-Hashes.txt`](dist/C-more-2.78SP2-MCP-InstallerV6.1-Revision-Notes--And-SHA256-Hashes.txt)
+- **Installer:** [`dist/C-more-2.78SP2-MCP-InstallerV6.2.cmd`](dist/C-more-2.78SP2-MCP-InstallerV6.2.cmd)
+- **Revision & Checksum History:** [`dist/C-more-2.78SP2-MCP-InstallerV6.2-Revision-Notes--And-SHA256-Hashes.txt`](dist/C-more-2.78SP2-MCP-InstallerV6.2-Revision-Notes--And-SHA256-Hashes.txt)
 
 Verify integrity in Windows PowerShell:
 ```powershell
-Get-FileHash .\dist\C-more-2.78SP2-MCP-InstallerV6.1.cmd -Algorithm SHA256
+Get-FileHash .\dist\C-more-2.78SP2-MCP-InstallerV6.2.cmd -Algorithm SHA256
 ```
 
 The 6-stage `SmartInstaller.ps1` wizard automatically:
@@ -30,7 +30,7 @@ The 6-stage `SmartInstaller.ps1` wizard automatically:
 
 ---
 
-## Core Capabilities (`V6.1` — 91 Tools, 91/91 Zero-Touch Live Verified)
+## Core Capabilities (`V6.2` — 91 Tools, 91/91 Zero-Touch Live Verified)
 
 ### 1. Hybrid CSV + BIFF8 `.XLS` + UTF-16LE Recipe Engines, Live Tag CRUD & Expanded PLC Tag Bridges
 - **Verified 9-Column C-more 2.78 SP2 Tag CSV Engine & Live Tag DB CRUD** (`cmore_generate_tag_csv`, `cmore_parse_tag_csv`, `cmore_validate_tags`, `cmore_import_tag_database`, `cmore_export_tag_database`, `cmore_manage_tags`):
@@ -66,8 +66,8 @@ The 6-stage `SmartInstaller.ps1` wizard automatically:
 
 ```text
 ├── dist/
-│   ├── C-more-2.78SP2-MCP-InstallerV6.1.cmd
-│   └── C-more-2.78SP2-MCP-InstallerV6.1-Revision-Notes--And-SHA256-Hashes.txt
+│   ├── C-more-2.78SP2-MCP-InstallerV6.2.cmd
+│   └── C-more-2.78SP2-MCP-InstallerV6.2-Revision-Notes--And-SHA256-Hashes.txt
 ├── src/cmore_programmer_mcp/
 │   ├── server.py             # FastMCP server (91 tools, 4 resources, 3 prompts, HTTP port 8766)
 │   ├── cmore_controller.py   # High-level EA-PGM.exe v2.78.2.0 & EA-Run.exe orchestration

@@ -1,4 +1,4 @@
-"""High-level controller orchestrating C-more Programming Software Ver 2.78 SP2 (EA7 Series, V6.1 — 91 Tools)."""
+"""High-level controller orchestrating C-more Programming Software Ver 2.78 SP2 (EA7 Series, V6.2 — 91 Tools)."""
 
 from __future__ import annotations
 
@@ -234,6 +234,13 @@ class CmoreController:
 
         pid = self.backend.launch_process(exe, args=args, wait_seconds=wait_seconds)
         win = self.backend.find_cmore_window()
+        if win is None and not self._is_mock_backend():
+            dl_launch = time.time() + max(4.0, float(wait_seconds))
+            while time.time() < dl_launch:
+                time.sleep(0.25)
+                win = self.backend.find_cmore_window()
+                if win is not None:
+                    break
         if win is not None:
             if maximize:
                 self.backend.maximize_window(win.handle)
@@ -3445,19 +3452,41 @@ class CmoreController:
 
                 if password_groups is not None and not self._is_mock_backend():
                     try:
-                        self.backend.click_control(dlg.handle, ControlSpec(name="Password", control_type="TabItem"))
+                        if not self.backend._switch_vcl_tab(dlg.handle, "Password"):  # type: ignore[attr-defined]
+                            self.backend.click_control(dlg.handle, ControlSpec(name="Password", control_type="TabItem"))
                         time.sleep(0.15)
+
+                        def _is_true_checkbox(ctrl_c: Any) -> bool:
+                            cl = ctrl_c.class_name.lower()
+                            if "checkbox" in cl:
+                                return True
+                            if ctrl_c.class_name == "Button" and getattr(self.backend, "_user32", None):
+                                st_b = int(self.backend._user32.GetWindowLongW(int(ctrl_c.hwnd), -16) or 0) & 0x0F  # type: ignore[attr-defined]
+                                return st_b in (2, 3, 5, 6)
+                            return False
+
                         hctrls = self.backend._enum_hwnd_controls(dlg.handle, visible_only=True)  # type: ignore[attr-defined]
                         for hc in hctrls:
-                            if hc.class_name in ("Button", "TCheckBox") and "password" in hc.text.lower() and "option" in hc.text.lower():
+                            if _is_true_checkbox(hc) and "password" in hc.text.lower() and ("option" in hc.text.lower() or "use" in hc.text.lower()):
                                 self.backend._set_checkbox_hwnd(hc.hwnd, bool(password_groups))  # type: ignore[attr-defined]
-                                time.sleep(0.05)
+                                time.sleep(0.06)
                                 break
                         hctrls = self.backend._enum_hwnd_controls(dlg.handle, visible_only=True)  # type: ignore[attr-defined]
                         grp_cbs = [
-                            c for c in hctrls if c.enabled and c.class_name in ("Button", "TCheckBox") and "option" not in c.text.lower() and "master" not in c.text.lower()
+                            c
+                            for c in hctrls
+                            if c.enabled
+                            and _is_true_checkbox(c)
+                            and "option" not in c.text.lower()
+                            and "use" not in c.text.lower()
+                            and "master" not in c.text.lower()
                         ]
-                        grp_cbs.sort(key=lambda c: (c.rect.left // 140, c.rect.top))
+                        if len(grp_cbs) >= 2:
+                            min_gx = min(c.rect.left for c in grp_cbs)
+                            max_gx = max(c.rect.left for c in grp_cbs)
+                            mid_gx = (min_gx + max_gx) // 2
+                            two_col = (max_gx - min_gx) > int(80 * self.backend.get_window_dpi_scale(dlg.handle))
+                            grp_cbs.sort(key=lambda c: (0 if (not two_col or c.rect.left <= mid_gx) else 1, c.rect.top))
                         want_p = {int(g) for g in password_groups}
                         for idx_g, gcb in enumerate(grp_cbs[:8], start=1):
                             self.backend._set_checkbox_hwnd(gcb.hwnd, idx_g in want_p)  # type: ignore[attr-defined]
@@ -5685,11 +5714,30 @@ class CmoreController:
 
         main = self._require_main_window()
         if self._is_mock_backend():
+            inv_m = self._inspect_tag_database_inventory() if tag_counts else None
             return {
                 "ok": True,
                 "project_information": {"title": "Demo EA7 HMI", **(update_project_info or {})} if project_info else None,
-                "tag_counts": {"used": 1, "unused": 1, "total": 2} if tag_counts else None,
-                "runtime_memory": {"summary": "Project Memory: 124 KB / 10240 KB"} if runtime_memory else None,
+                "tag_counts": (
+                    {
+                        **inv_m,
+                        "used": inv_m["used_user_tags"],
+                        "unused": inv_m["unused_user_tags"],
+                        "total": inv_m["total_user_tags"],
+                    }
+                    if inv_m is not None
+                    else None
+                ),
+                "runtime_memory": (
+                    {
+                        "summary": "Project Memory: 124 KB / 10240 KB",
+                        "breakdown": self._parse_project_memory_rows(
+                            [["1", "Setup", "2,056,699", ""], ["2", "Database", "12,684", ""]]
+                        ),
+                    }
+                    if runtime_memory
+                    else None
+                ),
             }
 
         out: dict[str, Any] = {"ok": True}
@@ -5725,33 +5773,17 @@ class CmoreController:
                 finally:
                     self._dismiss_dialogs(main, max_rounds=2)
 
-        # 2. Tag Cross Reference (40396, Dlg 384: &Refresh cid=1614, count statics 1563..1566)
+        # 2. Authoritative User Tag Inventory via Tag Name Database (40397)
         if tag_counts:
-            self.backend.post_menu_command(main.handle, CMORE_MENU_COMMANDS["tool.tag_cross_reference"])  # 40396
-            xdlg = self._wait_for_dialog(main, timeout=4.0)
-            if xdlg is not None and xdlg.class_name == "#32770":
-                try:
-                    try:
-                        self.backend.click_control(xdlg.handle, ControlSpec(automation_id="1614", control_type="Button"))
-                        time.sleep(0.25)
-                    except Exception:
-                        pass
-                    ctrls = self.backend._enum_hwnd_controls(xdlg.handle, visible_only=True)  # type: ignore[attr-defined]
-                    t_counts: dict[str, Any] = {}
-                    for c in ctrls:
-                        if c.ctrl_id in (1563, 1564, 1565, 1566) or (c.class_name == "Static" and any(ch.isdigit() for ch in c.text)):
-                            t_counts[f"cid_{c.ctrl_id}"] = c.text.strip()
-                    out["tag_counts"] = t_counts
-                finally:
-                    self.backend.close_window(xdlg.handle)
-                    time.sleep(0.2)
-                    self._dismiss_dialogs(main, max_rounds=2)
-            else:
-                # Modeless Tag Cross Reference dock pane toggled -> toggle back or inspect user tag DB counts
-                inv = self._inspect_tag_database_inventory()
-                out["tag_counts"] = inv
+            inv = self._inspect_tag_database_inventory()
+            out["tag_counts"] = {
+                **inv,
+                "total": inv["total_user_tags"],
+                "used": inv["used_user_tags"],
+                "unused": inv["unused_user_tags"],
+            }
 
-        # 3. Project Memory (40443, Dlg 514: SysTreeView32 1004, SysListView32 1051, Refresh 1614, summary 1735)
+        # 3. Project Memory (40443, Dlg 514: SysTreeView32 1004, SysListView32 1051 [No., Item, Size, ...], Refresh 1614, summary 1735)
         if runtime_memory:
             self.backend.post_menu_command(main.handle, CMORE_MENU_COMMANDS["tool.project_memory"])  # 40443
             mdlg = self._wait_for_dialog(main, timeout=4.0)
@@ -5769,12 +5801,8 @@ class CmoreController:
                             if c.ctrl_id == 1735 or "kb" in c.text.lower() or "mb" in c.text.lower() or "%" in c.text:
                                 mem_info[f"static_{c.ctrl_id}"] = c.text.strip()
                         elif c.class_name == "SysListView32":
-                            rows_m = self.backend.read_win32_listview_table(c.hwnd, main.pid, ncols=4)  # type: ignore[attr-defined]
-                            mem_info["breakdown"] = [
-                                {"item": r[0].strip(), "size": r[1].strip(), "limit": r[2].strip()}
-                                for r in rows_m
-                                if (r[0] or "").strip()
-                            ]
+                            rows_m = self.backend.read_win32_listview_table(c.hwnd, main.pid, ncols=5)  # type: ignore[attr-defined]
+                            mem_info["breakdown"] = self._parse_project_memory_rows(rows_m)
                     out["runtime_memory"] = mem_info
                 finally:
                     self.backend.close_window(mdlg.handle)
@@ -5782,6 +5810,37 @@ class CmoreController:
                     self._dismiss_dialogs(main, max_rounds=2)
 
         return out
+
+    @staticmethod
+    def _parse_project_memory_rows(rows_m: list[list[str]]) -> list[dict[str, Any]]:
+        """Parse EA7 Project Memory (40443) SysListView32 rows ([No., Item, Size, ...] or [Item, Size, Limit])."""
+        breakdown: list[dict[str, Any]] = []
+        for r in rows_m:
+            c0 = (r[0] if len(r) > 0 else "").strip()
+            if not c0:
+                continue
+            if c0.isdigit():
+                item_nm = (r[1] if len(r) > 1 else "").strip()
+                sz_val = (r[2] if len(r) > 2 else "").strip()
+                lim_val = (r[3] if len(r) > 3 else "").strip()
+                if not item_nm and not sz_val:
+                    continue
+                entry: dict[str, Any] = {
+                    "index": int(c0),
+                    "item": item_nm,
+                    "size": sz_val,
+                }
+                if lim_val:
+                    entry["limit"] = lim_val
+                breakdown.append(entry)
+            else:
+                entry = {
+                    "item": c0,
+                    "size": (r[1] if len(r) > 1 else "").strip(),
+                    "limit": (r[2] if len(r) > 2 else "").strip(),
+                }
+                breakdown.append(entry)
+        return breakdown
 
     def _inspect_tag_database_inventory(self) -> dict[str, Any]:
         res = self.manage_tags("list", include_system_tags=False)
@@ -6254,6 +6313,69 @@ class CmoreController:
             "active_dialog": dlg.to_dict() if dlg else None,
         }
 
+    def _resolve_ui_target_window(
+        self,
+        target: str = "auto",
+        *,
+        fallback_to_main_on_missing_dialog: bool = False,
+    ) -> tuple[WindowInfo | None, str | None]:
+        """Resolve UIA/Win32 target window across EA-PGM.exe ('auto', 'main', 'dialog') and EA-Run.exe ('simulator', 'simulator_tags', 'simulator_dialog')."""
+        t_low = (target or "auto").strip().lower()
+        if t_low in ("simulator", "simulator_display"):
+            wins = self.backend.find_simulator_windows()
+            disp = wins.get("display")
+            if disp is None:
+                return (None, "EA-Run.exe simulator display window ('C-more Simulation') is not running.")
+            return (disp, None)
+        if t_low in ("simulator_tags", "simulator_control"):
+            wins = self.backend.find_simulator_windows()
+            ctrl = wins.get("control")
+            if ctrl is None:
+                return (None, "EA-Run.exe Simulation control/Tag List window (#32770 'Simulation') is not running.")
+            return (ctrl, None)
+        if t_low == "simulator_dialog":
+            wins = self.backend.find_simulator_windows()
+            disp = wins.get("display")
+            ctrl = wins.get("control")
+            sim_ref = disp or ctrl
+            if sim_ref is None:
+                return (None, "EA-Run.exe simulator is not running.")
+            excl = {w.handle for w in (disp, ctrl) if w is not None}
+            if hasattr(self.backend, "_find_pid_top_hwnd") and hasattr(self.backend, "_window_info_from_hwnd"):
+                modal_h = int(
+                    self.backend._find_pid_top_hwnd(  # type: ignore[attr-defined]
+                        sim_ref.pid,
+                        class_name="#32770",
+                        exclude_hwnds=excl,
+                    )
+                    or 0
+                )
+                if modal_h:
+                    return (
+                        self.backend._window_info_from_hwnd(  # type: ignore[attr-defined]
+                            modal_h,
+                            pid=sim_ref.pid,
+                            process_name="EA-Run.exe",
+                        ),
+                        None,
+                    )
+            cand_dlg = self.backend.get_active_dialog(sim_ref.handle, sim_ref.pid)
+            if cand_dlg is not None and cand_dlg.handle not in excl:
+                return (cand_dlg, None)
+            return ((ctrl or disp), None)
+
+        main = self._require_main_window()
+        dlg = self.backend.get_active_dialog(main.handle, main.pid)
+        if t_low == "dialog":
+            if dlg is None:
+                if fallback_to_main_on_missing_dialog:
+                    return (main, None)
+                return (None, "No active modal dialog found.")
+            return (dlg, None)
+        if t_low == "auto" and dlg is not None:
+            return (dlg, None)
+        return (main, None)
+
     def inspect_ui(
         self,
         *,
@@ -6262,15 +6384,10 @@ class CmoreController:
         max_controls: int = 120,
         control_type: str | None = None,
     ) -> dict[str, Any]:
-        """Inspect UIA controls of the active dialog (if any) or main EA-PGM.exe window."""
-        main = self._require_main_window()
-        dlg = self.backend.get_active_dialog(main.handle, main.pid)
-        if target == "dialog" or (target == "auto" and dlg is not None):
-            if dlg is None:
-                return {"ok": False, "error": "No active modal dialog found.", "controls": []}
-            win = dlg
-        else:
-            win = main
+        """Inspect UIA controls of EA-PGM.exe ('auto', 'main', 'dialog') or EA-Run.exe ('simulator', 'simulator_tags', 'simulator_dialog')."""
+        win, err = self._resolve_ui_target_window(target, fallback_to_main_on_missing_dialog=False)
+        if win is None:
+            return {"ok": False, "error": err or f"Target window {target!r} not found.", "controls": []}
         controls = self.backend.inspect_controls(
             win.handle,
             max_depth=max_depth,
@@ -6304,11 +6421,9 @@ class CmoreController:
         y2: int | None = None,
     ) -> dict[str, Any]:
         """Execute a UI action: click, set_text, select_combo, set_tag_combo, send_keys, click_xy, double_click_xy, right_click_xy, drag_drop."""
-        main = self._require_main_window()
-        dlg = self.backend.get_active_dialog(main.handle, main.pid)
-        win = dlg if (target == "dialog" or (target == "auto" and dlg is not None)) else main
+        win, err = self._resolve_ui_target_window(target, fallback_to_main_on_missing_dialog=True)
         if win is None:
-            win = main
+            return {"ok": False, "error": err or f"Target window {target!r} not found."}
 
         act = action.strip().lower()
         spec = ControlSpec(

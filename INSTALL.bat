@@ -1,5 +1,5 @@
 @echo off
-title C-more Programming Software Ver 2.78 SP2 MCP Server - Installer V6.1
+title C-more Programming Software Ver 2.78 SP2 MCP Server - Installer V6.2
 setlocal EnableExtensions
 
 set "CMORE_INSTALL_ROOT=%~dp0"

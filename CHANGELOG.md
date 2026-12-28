@@ -1,13 +1,33 @@
 # Changelog — C-more v2.78 for EA7 MCP Server
 
-All notable changes and verified installer SHA-256 checksums across releases (`V1.0` -> `V6.1`).
-For the pure-ASCII Windows release checksum log (including `V6.1` installer and embedded payload SHA-256 hashes), see [`dist/C-more-2.78SP2-MCP-InstallerV6.1-Revision-Notes--And-SHA256-Hashes.txt`](dist/C-more-2.78SP2-MCP-InstallerV6.1-Revision-Notes--And-SHA256-Hashes.txt).
+All notable changes and verified installer SHA-256 checksums across releases (`V1.0` -> `V6.2`).
+For the pure-ASCII Windows release checksum log (including `V6.2` installer and embedded payload SHA-256 hashes), see [`dist/C-more-2.78SP2-MCP-InstallerV6.2-Revision-Notes--And-SHA256-Hashes.txt`](dist/C-more-2.78SP2-MCP-InstallerV6.2-Revision-Notes--And-SHA256-Hashes.txt).
+
+---
+
+## [V6.2] (`v6.2.0`) — 2026-12-28
+- **Installer:** [`dist/C-more-2.78SP2-MCP-InstallerV6.2.cmd`](dist/C-more-2.78SP2-MCP-InstallerV6.2.cmd)
+- **Checksums & Revision Log:** [`dist/C-more-2.78SP2-MCP-InstallerV6.2-Revision-Notes--And-SHA256-Hashes.txt`](dist/C-more-2.78SP2-MCP-InstallerV6.2-Revision-Notes--And-SHA256-Hashes.txt)
+
+### Fixed & Hardened (`91 / 91` MCP Tools — Strict 100.0% Zero-Touch Live Verified on `EA-PGM.exe` & `EA-Run.exe` `v2.78.2.0` @ 4K 250% HiDPI)
+1. **`cmore_simulator_control` — `set_tag` 250%-HiDPI Scrollbar Fix, Strict Readback Verification & EA7 `Keypad_Password.scr` Touch Keypad:**
+   - Fixed `get_win32_listview_subitem_screen_center()` to compute true client origin via `WS_EX_CLIENTEDGE` / `WS_BORDER` instead of `(ww_phys - cw_phys) // 2` (which included the 42 px `WS_VSCROLL` scrollbar at 250% DPI), clamped click `cx` strictly left of `WS_VSCROLL`, added `LVM_SCROLL` (`+400` / `-400`) horizontal scrolling for Column 3 (`Value`), and verified readback before setting `"ok": True` (returning `"before"`, `"after"`, and `"error"` on mismatch).
+   - Added binary-verified EA7 `Keypad_Password.scr` (`200 x 200` logical client pixel touch keypad) automation for `#32770` `Enter Security Code` in `enter_password` (`CL`, `0..9`, `-`, `Enter`, `Cancel`), `password_prompt_open` detection in `switch_screen` and `status`, plus `TTntCheckBox.UnicodeClass` & `BS_AUTOCHECKBOX` Password-group checkbox detection across `Screen Option` (`cmore_configure_screen`) and VCL object `Password` tabs.
+2. **`cmore_place_objects_batch` & `cmore_inspect_object_properties` — `Thumbwheel` & `Multi-State Indicator`:**
+   - Excluded `TfrmThumbwheel.cmbDataType` (`'Unsigned Decimal'`, `'Hex'`, `'BCD'`) from `_get_wide_tag_combos()` and `read_vcl_object_dialog()` so `cmbTag` (`Top=220`) is always bound and read back accurately, with automatic `BCD` format selection for `BCD_int_16`/`32` tags.
+   - Fixed `TfrmMultiStateIndicator` (`Message` tab): clicks `optBitNumber` / `optMsgNumber` reliably on `General`, clicks `btnIns` (`'Add New'`), populates `edtMsgNo` / `cmbBitNo` and `TTntRichEdit.UnicodeClass` (`reMessage`), avoids triggering `'Set Attributes'` / `'Change Attributes'` sub-dialogs, and reads back `messages` in `read_vcl_object_dialog()`.
+3. **`cmore_get_project_diagnostics` & `cmore_audit_project` — Authoritative Tag Counts & Memory Breakdown Columns:**
+   - Populated `tag_counts` directly from `_inspect_tag_database_inventory()` (`total_user_tags`, `used_user_tags`, `unused_user_tags`, `unused_tag_names`).
+   - Fixed EA7 `Project Memory` (`40443`) `SysListView32` `[No., Item, Size]` column parsing in `runtime_memory.breakdown`.
+4. **`cmore_inspect_ui` & `cmore_ui_action` — `EA-Run.exe` Simulator Target Support:**
+   - Added `_resolve_ui_target_window()` supporting `target='simulator'` / `'simulator_display'`, `'simulator_tags'` / `'simulator_control'`, and `'simulator_dialog'` across both `cmore_inspect_ui` and `cmore_ui_action`.
 
 ---
 
 ## [V6.1] (`v6.1.0`) — 2026-12-28
-- **Installer:** [`dist/C-more-2.78SP2-MCP-InstallerV6.1.cmd`](dist/C-more-2.78SP2-MCP-InstallerV6.1.cmd)
-- **Checksums & Revision Log:** [`dist/C-more-2.78SP2-MCP-InstallerV6.1-Revision-Notes--And-SHA256-Hashes.txt`](dist/C-more-2.78SP2-MCP-InstallerV6.1-Revision-Notes--And-SHA256-Hashes.txt)
+- **Installer:** `dist/C-more-2.78SP2-MCP-InstallerV6.1.cmd` (`328,338` bytes)
+- **Installer SHA-256:** `9b3a2cd0e3b044d3c0b570aea5fcebdc8412d7829d3ea6463a32adf36b4bc037`
+- **Embedded Payload SHA-256:** `28593d28ff72676cb39c5d650474727829a8e4bbef0aaa1a9271df0457940e72`
 
 ### Fixed & Hardened (`91 / 91` MCP Tools — 100% Zero-Touch Live Verified on `EA-PGM.exe` & `EA-Run.exe` `v2.78.2.0` @ 4K 250% HiDPI)
 1. **`cmore_configure_plc_to_panel` — VCL `TComboBox` Top-to-Bottom Row Order & Zero-Leak Error Modal Guard:**

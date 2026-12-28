@@ -1,4 +1,4 @@
-"""Windows 11 MCP Server for AutomationDirect C-more Programming Software Ver 2.78 SP2 (EA7 Series Panels — V6.1)."""
+"""Windows 11 MCP Server for AutomationDirect C-more Programming Software Ver 2.78 SP2 (EA7 Series Panels — V6.2)."""
 
 from __future__ import annotations
 
@@ -59,7 +59,7 @@ logging.basicConfig(
 logger = logging.getLogger("cmore_programmer_mcp")
 
 SERVER_INSTRUCTIONS = """
-You are connected to the C-more Programming Software Ver 2.78 SP2 (EA7 Series Panels) MCP Server V6.1 on Windows 11 (91 tools, 4 resources, 3 prompts).
+You are connected to the C-more Programming Software Ver 2.78 SP2 (EA7 Series Panels) MCP Server V6.2 on Windows 11 (91 tools, 4 resources, 3 prompts).
 
 Core Workflows & Architecture (Verified on EA-PGM.exe Ver 2.78.2.0 & EA-Run.exe Ver 2.78.2.0):
 1. INSPECT, CREATE, PROTECT & CLOSE `.eap` PROJECTS ATOMICALLY:
@@ -765,7 +765,7 @@ def create_server(
         max_controls: int = 120,
         control_type: str | None = None,
     ) -> dict[str, Any]:
-        """Inspect UIA controls of the active C-more 2.78 modal dialog or main EA-PGM.exe window (returns physical screen and relative coords)."""
+        """Inspect UIA controls of EA-PGM.exe ('auto', 'main', 'dialog') or live EA-Run.exe Simulator ('simulator' / 'simulator_display', 'simulator_tags' / 'simulator_control', 'simulator_dialog')."""
         return controller.inspect_ui(
             target=target,
             max_depth=max_depth,
@@ -791,7 +791,7 @@ def create_server(
         x2: int | None = None,
         y2: int | None = None,
     ) -> dict[str, Any]:
-        """Perform a UI action on C-more 2.78 (click, set_text, select_combo, set_tag_combo, send_keys, click_xy, double_click_xy, right_click_xy, drag_drop)."""
+        """Perform a UI action on EA-PGM.exe ('auto', 'main', 'dialog') or EA-Run.exe ('simulator', 'simulator_tags', 'simulator_dialog'): click, set_text, select_combo, set_tag_combo, send_keys, click_xy, double_click_xy, right_click_xy, drag_drop."""
         return controller.ui_action(
             action=action,
             target=target,

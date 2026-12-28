@@ -41,7 +41,7 @@ foreach ($cand in @("py.exe", "python.exe", "python3.exe")) {
     } catch {}
 }
 if (-not $PythonExe) {
-    throw "Python 3.10+ not found. Double-click C-more-2.78SP2-MCP-InstallerV6.1.cmd to auto-install Python 3.12."
+    throw "Python 3.10+ not found. Double-click C-more-2.78SP2-MCP-InstallerV6.2.cmd to auto-install Python 3.12."
 }
 
 $VenvDir = Join-Path $RepoRoot ".venv"

@@ -1,4 +1,4 @@
-"""Comprehensive unit tests for C-more Programming Software Ver 2.78 SP2 (EA7 Series) MCP Server V6.1 (91 Tools)."""
+"""Comprehensive unit tests for C-more Programming Software Ver 2.78 SP2 (EA7 Series) MCP Server V6.2 (91 Tools)."""
 
 from __future__ import annotations
 
@@ -46,7 +46,15 @@ from cmore_programmer_mcp.knowledge import (
 )
 from cmore_programmer_mcp.safety import SafetyManager, SafetyViolationError
 from cmore_programmer_mcp.server import create_server
-from cmore_programmer_mcp.win_uia import MockUIABackend, WindowInfo, escape_pywinauto_keys
+from cmore_programmer_mcp.win_uia import (
+    _RECT,
+    _RECT32,
+    MockUIABackend,
+    WindowInfo,
+    WindowsUIABackend,
+    _HwndCtrl,
+    escape_pywinauto_keys,
+)
 
 
 def test_parse_cmore_window_title() -> None:
@@ -857,3 +865,360 @@ def test_v61_zero_touch_interlocks_and_error_modal_recovery(tmp_path: Path) -> N
     rn_res = ctrl.configure_screen(name="COMMON NAV BAR")
     assert rn_res["ok"] is True
     assert "renamed:COMMON NAV BAR" in rn_res["actions"]
+
+
+def test_v62_patch1_hidpi_listview_scrollbar_and_security_keypad(monkeypatch: pytest.MonkeyPatch) -> None:
+    import ctypes
+    import os
+
+    uia = WindowsUIABackend()
+    if uia._user32 is None:
+        pytest.skip("Windows-only Win32 test")
+
+    # 1A. Verify 250% HiDPI SysListView32 subitem center ignores 42px WS_VSCROLL in border math and clamps left of scrollbar
+    monkeypatch.setattr(uia, "get_window_dpi_scale", lambda _h: 2.5)
+
+    class _FakeUser32:
+        def GetWindowRect(self, hwnd: int, rc_ptr) -> int:
+            rc = ctypes.cast(rc_ptr, ctypes.POINTER(_RECT)).contents
+            if hwnd == 5001:  # SysListView32: 5px left border + 800px client + 42px WS_VSCROLL + 5px right border = 852px
+                rc.left, rc.top, rc.right, rc.bottom = 1000, 200, 1852, 700
+            elif hwnd == 6001:  # EA7 #32770 'Enter Security Code': 200x200 logical client -> 500x500 physical client
+                rc.left, rc.top, rc.right, rc.bottom = 1200, 400, 1716, 980
+            return 1
+
+        def GetClientRect(self, hwnd: int, rc_ptr) -> int:
+            rc = ctypes.cast(rc_ptr, ctypes.POINTER(_RECT)).contents
+            if hwnd == 5001:
+                rc.left, rc.top, rc.right, rc.bottom = 0, 0, 320, 190
+            elif hwnd == 6001:
+                rc.left, rc.top, rc.right, rc.bottom = 0, 0, 200, 200
+            return 1
+
+        def GetWindowLongW(self, hwnd: int, idx: int) -> int:
+            return 0x00000200 if idx == -20 else 0  # WS_EX_CLIENTEDGE
+
+        def GetDlgItem(self, hwnd: int, cid: int) -> int:
+            if hwnd == 200201 and cid == 1005:
+                return 5001
+            if hwnd == 200201 and cid == 1008:
+                return 5008
+            return 0  # GetDlgItem(6001, 1016) == 0 -> EA7 Keypad_Password.scr
+
+        def EnumWindows(self, cb, lparam: int) -> int:
+            if pw_visible[0]:
+                cb(6001, lparam)
+            return 1
+
+        def IsWindowVisible(self, hwnd: int) -> int:
+            if hwnd == 6001:
+                return 1 if pw_visible[0] else 0
+            return 1
+
+        def GetWindowThreadProcessId(self, hwnd: int, pid_ptr) -> int:
+            ctypes.cast(pid_ptr, ctypes.POINTER(ctypes.c_ulong)).contents.value = os.getpid()
+            return 1
+
+        def SetCursorPos(self, x: int, y: int) -> int:
+            tapped_xy.append((x, y))
+            return 1
+
+        def mouse_event(self, flags: int, dx: int, dy: int, data: int, extra: int) -> None:
+            if flags == 0x0004 and len(tapped_xy) == 6:  # After CL + '1'*4 + Enter LBUTTONUP
+                pw_visible[0] = False
+
+    pw_visible = [True]
+    tapped_xy: list[tuple[int, int]] = []
+    fake_u32 = _FakeUser32()
+    monkeypatch.setattr(uia, "_user32", fake_u32)
+
+    def _fake_send_msg(hwnd: int, msg: int, wp: int, lp: int | str, timeout_ms: int = 3000) -> int:
+        if hwnd == 5001 and msg == uia.LVM_GETSUBITEMRECT and isinstance(lp, int) and lp:
+            # Subitem 3 ('Value') sits right against the 320px logical right edge: [260..330, top=40..56]
+            out = _RECT32(260, 40, 330, 56)
+            ctypes.memmove(lp, ctypes.byref(out), ctypes.sizeof(out))
+            return 1
+        if hwnd == 5008 and msg == uia.LB_GETCOUNT:
+            return 2
+        if hwnd == 5008 and msg == 0x0188:
+            return 0
+        if hwnd == 5008 and msg == uia.LB_GETTEXTLEN:
+            return 10
+        if hwnd == 5008 and msg == uia.LB_GETTEXT and isinstance(lp, int):
+            txt = "1 - Main" if wp == 0 else "2 - Secure"
+            buf = ctypes.create_unicode_buffer(txt)
+            ctypes.memmove(lp, buf, ctypes.sizeof(buf))
+            return len(txt)
+        return 0
+
+    monkeypatch.setattr(uia, "_send_msg_timeout", _fake_send_msg)
+    pt = uia.get_win32_listview_subitem_screen_center(5001, os.getpid(), 2, 3, ensure_visible=False)
+    assert pt is not None
+    # client_left = 1000 + 5 = 1005, client_right = 1805 (vertical scrollbar starts at 1805); cx MUST be <= 1791!
+    assert pt[0] <= 1791
+    # client_top = 200 + 5 = 205, cy_logical = (40 + 56) // 2 = 48 -> 205 + 48 * 2.5 = 325 (NOT +26 border drift!)
+    assert pt[1] == 325
+
+    # 1A-2. Verify set_tag never returns false-positive ok=True when value fails to update
+    sim_disp = WindowInfo(pid=os.getpid(), handle=200200, title="C-more Simulation", class_name="EA-Run")
+    sim_ctrl = WindowInfo(pid=os.getpid(), handle=200201, title="Simulation", class_name="#32770")
+    monkeypatch.setattr(uia, "find_simulator_windows", lambda: {"display": sim_disp, "control": sim_ctrl})
+    monkeypatch.setattr(uia, "tile_simulator_windows", lambda: {"ok": True})
+    monkeypatch.setattr(uia, "bring_to_foreground", lambda _h: True)
+    monkeypatch.setattr(uia, "click_screen", lambda *_a, **_kw: None)
+    monkeypatch.setattr(uia, "_enum_child_hwnds", lambda _h: [])
+    monkeypatch.setattr(uia, "_find_pid_top_hwnd", lambda *_a, **_kw: 0)
+    monkeypatch.setattr(uia, "inspect_controls", lambda *_a, **_kw: [])
+    monkeypatch.setattr(
+        uia,
+        "read_win32_listview_table",
+        lambda *_a, **_kw: [["ZONE1_TEMP", "INTERNAL", "Unsigned int 16", "0"]],
+    )
+    import pywinauto.keyboard as pwa_kb
+
+    monkeypatch.setattr(pwa_kb, "send_keys", lambda *_a, **_kw: None)
+    pw_visible[0] = False
+    bad_set = uia.simulator_action("set_tag", tag_name="ZONE1_TEMP", value=365)
+    assert bad_set["ok"] is False
+    assert "error" in bad_set
+    assert bad_set["before"]["value"] == "0"
+    assert bad_set["after"]["value"] == "0"
+
+    # 1B. Verify switch_screen reports password_prompt_open=True & enter_password taps EA7 Keypad_Password.scr client coords
+    pw_visible[0] = True
+    monkeypatch.setattr(
+        uia,
+        "_find_pid_top_hwnd",
+        lambda _pid, **kw: (6001 if (pw_visible[0] and 6001 not in (kw.get("exclude_hwnds") or set())) else 0),
+    )
+    sw_blocked = uia.simulator_action("switch_screen", screen_number=2)
+    assert sw_blocked["ok"] is False
+    assert sw_blocked["password_prompt_open"] is True
+
+    pw_res = uia.simulator_action("enter_password", pin="1111")
+    assert pw_res["ok"] is True
+    assert pw_res["unlocked"] is True
+    assert pw_res["password_prompt_open"] is False
+    assert pw_res["method"] == "ea7_security_keypad"
+    # Client origin on 6001: border_x = (516 - 500)//2 = 8 -> origin_x = 1208, origin_y = 980 - 8 - 500 = 472
+    # CL=(0.50,0.90)->(1458,922), '1'=(0.10,0.70)->(1258,822) x4, Enter=(0.80,0.70)->(1608,822) (NOT Cancel at y=922!)
+    assert tapped_xy[0] == (1458, 922)
+    assert tapped_xy[1:5] == [(1258, 822)] * 4
+    assert tapped_xy[5] == (1608, 822)
+
+
+def test_v62_patch2_thumbwheel_and_multistate_indicator_vcl(monkeypatch: pytest.MonkeyPatch) -> None:
+    import pywinauto.keyboard as pwa_kb
+
+    uia = WindowsUIABackend()
+    if uia._user32 is None:
+        pytest.skip("Windows-only Win32 test")
+
+    monkeypatch.setattr(uia, "bring_to_foreground", lambda _h: True)
+    clicked_pts: list[tuple[int, int]] = []
+    monkeypatch.setattr(uia, "click_screen", lambda x, y, **_kw: clicked_pts.append((x, y)))
+    typed_keys: list[str] = []
+    monkeypatch.setattr(pwa_kb, "send_keys", lambda k, **_kw: typed_keys.append(k))
+    monkeypatch.setattr(uia, "_find_pid_top_hwnd", lambda *_a, **_kw: 0)
+
+    # --- 2A: Thumbwheel (cmbDataType Top=24 excluded; cmbTag Top=220 receives BELT_FPM) ---
+    selected_combos: list[tuple[int, str]] = []
+    monkeypatch.setattr(
+        uia,
+        "_select_combo_hwnd_text",
+        lambda hwnd, txt: (selected_combos.append((hwnd, txt)) or 0) if (hwnd == 7102 and txt == "BELT_FPM") else -1,
+    )
+    monkeypatch.setattr(
+        uia,
+        "_window_info_from_hwnd",
+        lambda h, **_kw: WindowInfo(
+            pid=4242,
+            handle=h,
+            title="Thumbwheel",
+            class_name="TfrmThumbwheel",
+            rect={"left": 100, "top": 100, "right": 900, "bottom": 700},
+        ),
+    )
+    tw_ctrls = [
+        _HwndCtrl(7100, "TTabSheet", 0, "General", True, _RECT(300, 140, 880, 640)),
+        _HwndCtrl(7103, "TLabeledEdit", 0, "4", True, _RECT(420, 180, 490, 210)),
+        _HwndCtrl(7101, "TComboBox", 0, "Unsigned Decimal", True, _RECT(520, 180, 860, 210)),  # cmbDataType (wide!)
+        _HwndCtrl(7102, "TComboBox", 0, "", True, _RECT(320, 480, 720, 510)),  # cmbTag below grpDisplaySetup
+    ]
+    monkeypatch.setattr(uia, "_enum_hwnd_controls", lambda _h, visible_only=True: list(tw_ctrls))
+    monkeypatch.setattr(uia, "_read_combo_hwnd", lambda h: "Unsigned Decimal" if h == 7101 else "BELT_FPM")
+    monkeypatch.setattr(uia, "_get_hwnd_text", lambda h: "3" if h == 7103 else "")
+    monkeypatch.setattr(uia, "_list_vcl_tabs", lambda _h: [("General", 340, 125)])
+
+    def _tw_send_msg(hwnd: int, msg: int, wp: int, lp: int | str, timeout_ms: int = 3000) -> int:
+        if hwnd == 7101 and msg == uia.CB_FINDSTRINGEXACT and lp == "Unsigned Decimal":
+            return 0
+        if hwnd == 7102 and msg == uia.CB_FINDSTRINGEXACT and lp == "BELT_FPM":
+            return 1
+        return -1
+
+    monkeypatch.setattr(uia, "_send_msg_timeout", _tw_send_msg)
+    monkeypatch.setattr(uia._user32, "GetWindow", lambda _h, _cmd: 100100)
+
+    tw_res = uia.configure_vcl_object_dialog(
+        7000,
+        {"object_type": "Thumbwheel", "tag_name": "BELT_FPM", "digits": 3, "simulate_off": False},
+    )
+    assert tw_res["ok"] is True
+    assert (7102, "BELT_FPM") in selected_combos
+    assert not any(h == 7101 and t == "BELT_FPM" for h, t in selected_combos)
+    assert "tag_name:BELT_FPM" in tw_res["applied"]
+    assert "digits:3" in tw_res["applied"]
+
+    tw_read = uia.read_vcl_object_dialog(7000, include_tabs=False)
+    assert tw_read["primary_tag"] == "BELT_FPM"
+
+    # --- 2B: Multi-State Indicator ('Add New' + edtMsgNo + TTntRichEdit.UnicodeClass, never 'Set Attributes') ---
+    clicked_pts.clear()
+    typed_keys.clear()
+    active_tab = ["General"]
+    lv_count = [0]
+
+    monkeypatch.setattr(
+        uia,
+        "_window_info_from_hwnd",
+        lambda h, **_kw: WindowInfo(
+            pid=4242,
+            handle=h,
+            title="Multi-State Text Indicator",
+            class_name="TfrmMultiStateIndicator",
+            rect={"left": 100, "top": 100, "right": 900, "bottom": 700},
+        ),
+    )
+    monkeypatch.setattr(uia, "_switch_vcl_tab", lambda _h, nm: (active_tab.__setitem__(0, nm) or True))
+
+    def _ms_ctrls(_h: int, visible_only: bool = True) -> list[_HwndCtrl]:
+        if active_tab[0] == "General":
+            return [
+                _HwndCtrl(8100, "TTabSheet", 0, "General", True, _RECT(300, 140, 880, 640)),
+                _HwndCtrl(8101, "TComboBox", 0, "", True, _RECT(320, 180, 700, 210)),
+                _HwndCtrl(8102, "TRadioButton", 0, "Bit Number", True, _RECT(340, 260, 480, 285)),
+                _HwndCtrl(8103, "TRadioButton", 0, "Message Number", True, _RECT(340, 295, 500, 320)),
+            ]
+        return [
+            _HwndCtrl(8200, "TTabSheet", 0, "Message", True, _RECT(300, 140, 880, 640)),
+            _HwndCtrl(8201, "TButton", 0, "Add New", True, _RECT(310, 180, 400, 210)),
+            _HwndCtrl(8202, "TButton", 0, "Set Attributes", True, _RECT(600, 180, 700, 210)),
+            _HwndCtrl(8203, "TButton", 0, "Change Attributes", True, _RECT(710, 180, 820, 210)),
+            _HwndCtrl(8204, "TTntListView.UnicodeClass", 0, "", True, _RECT(310, 220, 620, 560)),
+            _HwndCtrl(8205, "TEdit", 0, "1", True, _RECT(720, 230, 800, 255)),
+            _HwndCtrl(8206, "TTntRichEdit.UnicodeClass", 0, "", True, _RECT(650, 270, 840, 400)),
+        ]
+
+    def _ms_click(x: int, y: int, **_kw) -> None:
+        clicked_pts.append((x, y))
+        if 310 <= x <= 400 and 180 <= y <= 210:  # btnIns 'Add New'
+            lv_count[0] += 1
+        assert not (600 <= x <= 820 and 180 <= y <= 210), "Must never click Set/Change Attributes sub-dialog buttons!"
+
+    monkeypatch.setattr(uia, "_enum_hwnd_controls", _ms_ctrls)
+    monkeypatch.setattr(uia, "click_screen", _ms_click)
+    monkeypatch.setattr(
+        uia,
+        "_select_combo_hwnd_text",
+        lambda hwnd, txt: 0 if (hwnd == 8101 and txt == "LINE_STATE") else -1,
+    )
+    last_edit_num = ["1"]
+
+    def _ms_keys(k: str, **_kw) -> None:
+        typed_keys.append(k)
+        if k.endswith("{TAB}") and "^a{BACKSPACE}" in k:
+            last_edit_num[0] = k.replace("^a{BACKSPACE}", "").replace("{TAB}", "")
+
+    monkeypatch.setattr(pwa_kb, "send_keys", _ms_keys)
+    monkeypatch.setattr(uia, "_get_hwnd_text", lambda h: last_edit_num[0] if h == 8205 else "MSG")
+    monkeypatch.setattr(
+        uia,
+        "_send_msg_timeout",
+        lambda hwnd, msg, wp, lp, timeout_ms=3000: (
+            lv_count[0]
+            if (hwnd == 8204 and msg == uia.LVM_GETITEMCOUNT)
+            else (1 if (hwnd == 8103 and msg == uia.BM_GETCHECK) else -1)
+        ),
+    )
+
+    ms_res = uia.configure_vcl_object_dialog(
+        8000,
+        {
+            "object_type": "Multi-State Indicator",
+            "tag_name": "LINE_STATE",
+            "message_mode": "number",
+            "states": [
+                {"state": 1, "text": "1: IDLE"},
+                {"state": 2, "text": "2: PREHEAT"},
+                {"state": 3, "text": "3: CURE"},
+            ],
+            "simulate_off": False,
+        },
+    )
+    assert ms_res["ok"] is True
+    assert lv_count[0] == 3
+    assert "message_mode:number" in ms_res["applied"]
+    assert "state[1]:1: IDLE" in ms_res["applied"]
+    assert "state[2]:2: PREHEAT" in ms_res["applied"]
+    assert "state[3]:3: CURE" in ms_res["applied"]
+
+
+def test_v62_patch3_diagnostics_tag_inventory_and_memory_breakdown(tmp_path: Path) -> None:
+    # Verify [No., Item, Size] rows are parsed without off-by-1 column shift
+    rows_ea7 = [
+        ["1", "Setup", "2,056,699", "", ""],
+        ["2", "Database", "12,684", "", ""],
+        ["3", "Screen", "84,512", "10,485,760", ""],
+    ]
+    parsed = CmoreController._parse_project_memory_rows(rows_ea7)
+    assert parsed[0] == {"index": 1, "item": "Setup", "size": "2,056,699"}
+    assert parsed[1] == {"index": 2, "item": "Database", "size": "12,684"}
+    assert parsed[2] == {"index": 3, "item": "Screen", "size": "84,512", "limit": "10,485,760"}
+
+    # Legacy 3-column [Item, Size, Limit] rows remain supported
+    legacy = CmoreController._parse_project_memory_rows([["Total", "2,153,895", "10,485,760"]])
+    assert legacy == [{"item": "Total", "size": "2,153,895", "limit": "10,485,760"}]
+
+    cfg = ServerConfig(backup_root=str(tmp_path / "b"), audit_log_path=str(tmp_path / "a.jsonl"))
+    safety = SafetyManager(cfg)
+    backend = MockUIABackend()
+    ctrl = CmoreController(cfg, safety, backend=backend)
+
+    diag = ctrl.get_project_diagnostics(project_info=True, tag_counts=True, runtime_memory=True)
+    assert diag["ok"] is True
+    assert "total_user_tags" in diag["tag_counts"]
+    assert "used_user_tags" in diag["tag_counts"]
+    assert "unused_user_tags" in diag["tag_counts"]
+    assert diag["runtime_memory"]["breakdown"][0]["item"] == "Setup"
+
+
+def test_v62_patch4_inspect_ui_and_ui_action_simulator_targets(tmp_path: Path) -> None:
+    cfg = ServerConfig(backup_root=str(tmp_path / "b"), audit_log_path=str(tmp_path / "a.jsonl"))
+    safety = SafetyManager(cfg)
+    backend = MockUIABackend()
+    ctrl = CmoreController(cfg, safety, backend=backend)
+
+    # Before simulator launch, simulator targets return clean error instead of silently falling back to EA-PGM.exe
+    not_running = ctrl.inspect_ui(target="simulator_tags")
+    assert not_running["ok"] is False
+    assert "not running" in not_running["error"].lower()
+    act_not_running = ctrl.ui_action("send_keys", target="simulator", keys="{ENTER}")
+    assert act_not_running["ok"] is False
+
+    # Launch simulator and verify simulator, simulator_tags, and simulator_dialog resolve to EA-Run.exe windows
+    ctrl.launch_simulator()
+    insp_tags = ctrl.inspect_ui(target="simulator_tags")
+    assert insp_tags["ok"] is True
+    assert insp_tags["window"]["handle"] == 200201
+    assert insp_tags["window"]["title"] == "Simulation"
+
+    insp_disp = ctrl.inspect_ui(target="simulator")
+    assert insp_disp["ok"] is True
+    assert insp_disp["window"]["handle"] == 200200
+    assert insp_disp["window"]["title"] == "C-more Simulation"
+
+    act_sim = ctrl.ui_action("send_keys", target="simulator_tags", keys="{ENTER}")
+    assert act_sim["ok"] is True
+    assert act_sim["window_title"] == "Simulation"
+    assert (200201, "{ENTER}") in backend.keys_log

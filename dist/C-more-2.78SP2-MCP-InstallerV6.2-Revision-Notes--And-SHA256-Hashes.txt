@@ -1,32 +1,70 @@
 ================================================================================
 C-MORE PROGRAMMING SOFTWARE VER 2.78 SP2 MCP SERVER (WINDOWS 11)
-INSTALLER V6.1 -- REVISION NOTES HISTORY & SHA-256 HASHES
+INSTALLER V6.2 -- REVISION NOTES HISTORY & SHA-256 HASHES
 ================================================================================
 Release Date      : 2026-12-28
-Current Version   : V6.1 (Package v6.1.0 -- 91 Tools, 4 Resources, 3 Prompts)
-Installer File    : C-more-2.78SP2-MCP-InstallerV6.1.cmd
+Current Version   : V6.2 (Package v6.2.0 -- 91 Tools, 4 Resources, 3 Prompts)
+Installer File    : C-more-2.78SP2-MCP-InstallerV6.2.cmd
 Privilege Model   : Standard User (Medium Integrity / Zero UAC Elevation Required)
 Target Platform   : Windows 11 (64-bit) + AutomationDirect C-more Ver 2.78 SP2
 ================================================================================
 
-CURRENT RELEASE (V6.1) SHA-256 CHECKSUMS
+CURRENT RELEASE (V6.2) SHA-256 CHECKSUMS
 ----------------------------------------
-9b3a2cd0e3b044d3c0b570aea5fcebdc8412d7829d3ea6463a32adf36b4bc037  C-more-2.78SP2-MCP-InstallerV6.1.cmd
-  File Size                  : 328,338 bytes
-  Embedded Payload SHA-256   : 28593d28ff72676cb39c5d650474727829a8e4bbef0aaa1a9271df0457940e72
-  Embedded Payload Size      : 238,318 bytes (27 bundled files)
+e01941a3053812d8342adfe95e36a6de24a1e350bcee13f7e5299f1214484766  C-more-2.78SP2-MCP-InstallerV6.2.cmd
+  File Size                  : 345,222 bytes
+  Embedded Payload SHA-256   : 82c65601c911601e77f17465040e10dacc0c6b9b82bc12543ff75e51f1b1f7d0
+  Embedded Payload Size      : 250,657 bytes (27 bundled files)
 
 Windows PowerShell Verification Command:
-  Get-FileHash .\C-more-2.78SP2-MCP-InstallerV6.1.cmd -Algorithm SHA256
+  Get-FileHash .\C-more-2.78SP2-MCP-InstallerV6.2.cmd -Algorithm SHA256
 
 Packaging Note (V1.0+):
   No separate .zip archive is generated because the single-file self-extracting
-  installer (C-more-2.78SP2-MCP-InstallerV6.1.cmd) already embeds and SHA-256
+  installer (C-more-2.78SP2-MCP-InstallerV6.2.cmd) already embeds and SHA-256
   verifies the complete archive automatically before launching SmartInstaller.ps1.
 
 ================================================================================
-COMPLETE REVISION HISTORY & PRIOR VERSION SHA-256 HASHES (V6.1 -> V1.0)
+COMPLETE REVISION HISTORY & PRIOR VERSION SHA-256 HASHES (V6.2 -> V1.0)
 ================================================================================
+
+--------------------------------------------------------------------------------
+VERSION 6.2 (2026-12-28) -- Strict 100.0% Zero-Touch HiDPI & VCL Surgical Hardening
+--------------------------------------------------------------------------------
+File Names & SHA-256 Hashes:
+  * C-more-2.78SP2-MCP-InstallerV6.2.cmd (345,222 bytes)
+      SHA-256          : e01941a3053812d8342adfe95e36a6de24a1e350bcee13f7e5299f1214484766
+      Embedded Payload : 82c65601c911601e77f17465040e10dacc0c6b9b82bc12543ff75e51f1b1f7d0
+  * C-more-2.78SP2-MCP-InstallerV6.2-Revision-Notes--And-SHA256-Hashes.txt
+  * Standalone .zip    : Not generated (single-file .cmd only)
+
+Changes in V6.2 (All 4 Live End-to-End Audit Patches Applied -- 91/91 Zero-Touch):
+  1. [HIGH] cmore_simulator_control set_tag 250% HiDPI Scrollbar Fix & Security Keypad:
+     - Fixed get_win32_listview_subitem_screen_center() to compute true client
+       origin via WS_EX_CLIENTEDGE / WS_BORDER instead of (ww_phys - cw_phys)//2
+       (which included the 42px WS_VSCROLL scrollbar), clamped cx left of the
+       vertical scrollbar, added LVM_SCROLL (+400/-400) horizontal scrolling,
+       and verified readback before returning ok=True (with before/after values).
+     - Added binary-verified EA7 Keypad_Password.scr (200x200 logical client
+       rect) touch-keypad automation for #32770 'Enter Security Code' in
+       enter_password, plus password_prompt_open detection in switch_screen.
+  2. [MEDIUM] cmore_place_objects_batch Thumbwheel & Multi-State Indicator:
+     - Excluded TfrmThumbwheel.cmbDataType ('Unsigned Decimal', 'Hex', 'BCD')
+       from _get_wide_tag_combos() and read_vcl_object_dialog() so cmbTag is
+       always targeted accurately, with automatic BCD format selection.
+     - Fixed TfrmMultiStateIndicator ('Message' tab): toggles General tab
+       optBitNumber / optMsgNumber reliably, clicks btnIns ('Add New'),
+       populates edtMsgNo / cmbBitNo and TTntRichEdit reMessage without
+       triggering 'Set Attributes' / 'Change Attributes' sub-dialogs.
+  3. [LOW] cmore_get_project_diagnostics & cmore_audit_project Data Accuracy:
+     - Populated tag_counts directly from _inspect_tag_database_inventory()
+       (total_user_tags, used_user_tags, unused_user_tags, unused_tag_names).
+     - Fixed Project Memory (40443) SysListView32 [No., Item, Size] column
+       alignment in runtime_memory.breakdown.
+  4. [LOW] cmore_inspect_ui & cmore_ui_action Simulator Target Support:
+     - Added _resolve_ui_target_window() supporting 'simulator' /
+       'simulator_display', 'simulator_tags' / 'simulator_control', and
+       'simulator_dialog' across both cmore_inspect_ui and cmore_ui_action.
 
 --------------------------------------------------------------------------------
 VERSION 6.1 (2026-12-28) -- 91/91 Zero-Touch Live Verification Hardening
