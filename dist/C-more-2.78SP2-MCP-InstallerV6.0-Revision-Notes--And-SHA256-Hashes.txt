@@ -1,32 +1,92 @@
 ================================================================================
 C-MORE PROGRAMMING SOFTWARE VER 2.78 SP2 MCP SERVER (WINDOWS 11)
-INSTALLER V5.1 -- REVISION NOTES HISTORY & SHA-256 HASHES
+INSTALLER V6.0 -- REVISION NOTES HISTORY & SHA-256 HASHES
 ================================================================================
-Release Date      : 2026-12-25
-Current Version   : V5.1 (Package v5.1.0 -- 41 Tools, 4 Resources, 3 Prompts)
-Installer File    : C-more-2.78SP2-MCP-InstallerV5.1.cmd
+Release Date      : 2026-12-27
+Current Version   : V6.0 (Package v6.0.0 -- 91 Tools, 4 Resources, 3 Prompts)
+Installer File    : C-more-2.78SP2-MCP-InstallerV6.0.cmd
 Privilege Model   : Standard User (Medium Integrity / Zero UAC Elevation Required)
 Target Platform   : Windows 11 (64-bit) + AutomationDirect C-more Ver 2.78 SP2
 ================================================================================
 
-CURRENT RELEASE (V5.1) SHA-256 CHECKSUMS
+CURRENT RELEASE (V6.0) SHA-256 CHECKSUMS
 ----------------------------------------
-92df9e179159abafd7c19b12c228a85c4bad58f7bf532814a376c521f70f15de  C-more-2.78SP2-MCP-InstallerV5.1.cmd
-  File Size                  : 152,304 bytes
-  Embedded Payload SHA-256   : 6c3c3fe6cfc842765ccaa69bdbe95dcbbfe28040721b3772b1c5656911b09ef3
-  Embedded Payload Size      : 109,678 bytes (24 bundled files)
+cb4bd6f75a1603bbacdd6b1bdea3409a4a606e481c260d27574278c1d5862764  C-more-2.78SP2-MCP-InstallerV6.0.cmd
+  File Size                  : 313,542 bytes
+  Embedded Payload SHA-256   : 6e8f5b1888c309499ad49b0f4c6375204a3706677aeabb6dd52f4f5f11b0327d
+  Embedded Payload Size      : 227,506 bytes (27 bundled files)
 
 Windows PowerShell Verification Command:
-  Get-FileHash .\C-more-2.78SP2-MCP-InstallerV5.1.cmd -Algorithm SHA256
+  Get-FileHash .\C-more-2.78SP2-MCP-InstallerV6.0.cmd -Algorithm SHA256
 
 Packaging Note (V1.0+):
   No separate .zip archive is generated because the single-file self-extracting
-  installer (C-more-2.78SP2-MCP-InstallerV5.1.cmd) already embeds and SHA-256
+  installer (C-more-2.78SP2-MCP-InstallerV6.0.cmd) already embeds and SHA-256
   verifies the complete archive automatically before launching SmartInstaller.ps1.
 
 ================================================================================
-COMPLETE REVISION HISTORY & PRIOR VERSION SHA-256 HASHES (V5.1 -> V1.0)
+COMPLETE REVISION HISTORY & PRIOR VERSION SHA-256 HASHES (V6.0 -> V1.0)
 ================================================================================
+
+--------------------------------------------------------------------------------
+VERSION 6.0 (2026-12-27) -- Full 91-Tool Parity with C-more 6.8 EA9 MCP v2.5.0
+--------------------------------------------------------------------------------
+File Names & SHA-256 Hashes:
+  * C-more-2.78SP2-MCP-InstallerV6.0.cmd (313,542 bytes)
+      SHA-256          : cb4bd6f75a1603bbacdd6b1bdea3409a4a606e481c260d27574278c1d5862764
+      Embedded Payload : 6e8f5b1888c309499ad49b0f4c6375204a3706677aeabb6dd52f4f5f11b0327d
+  * C-more-2.78SP2-MCP-InstallerV6.0-Revision-Notes--And-SHA256-Hashes.txt
+  * Standalone .zip    : Not generated (single-file .cmd only)
+
+Changes in V6.0 (41 -> 91 Tools, 100% Live Zero-Touch Verified on EA-PGM & EA-Run v2.78.2.0):
+  1. [P0] Full 91-Tool Parity Tailored to C-more Ver 2.78 SP2 (EA7 Series):
+     - Expanded from 41 to 91 MCP tools (matching cmore-ea9-programmer v2.5.0
+       tool names 1:1) across all 12 EA7 touch panels (HMIType.ini), 28 PLC
+       protocols (Driver\DEVICE.INI), and 51 active EA7 HMI object types.
+     - Coexists cleanly alongside cmore-ea9-programmer (port 8767) and
+       domore-designer-brx using %LOCALAPPDATA%\C-more-Programmer-MCP, MCP key
+       'cmore-programmer', HTTP port 8766, and strict Afx:* / Ver6.x window
+       isolation.
+  2. [P0] Native BIFF8 .XLS, UTF-16LE Recipe Sheet & Expanded PLC Tag Bridges:
+     - Event Manager .XLS engine & live Import/Export (40442/40439) for both
+       30-column Simple(Alarm) and 26-column All multi-action events across all
+       10 EA7 event actions (Alarm, Tag, TagCopy, Mail, Sound, ScreenChange,
+       ScreenCapture, FTP, MessageBox, Backlight).
+     - Message Database .XLS (40298/40372), Address Book Mail & FTP .XLS
+       (40367/40374), and native 12-column (Key1..Key3 + Language1..9) Language
+       Edit .XLS (40369/40376) offline + live round-trip tools.
+     - UTF-16LE tab-delimited Recipe Sheet .csv engine & live Import/Export/CRUD
+       (40440/40441/40401) with leaf ComDlg32 / Delphi TOpenDialog (cid=1152)
+       Win32 automation.
+     - Added CLICK/Productivity/Modbus (cmore_convert_plc_tags) and Rockwell
+       Studio 5000 .L5K/.L5X/Tag CSV -> Protocol 409 (cmore_convert_l5k_tags)
+       bridges alongside Do-more Ethernet 2510 / Serial 2500.
+  3. [P0] Atomic Project, Setup, Multi-PLC & CF1/CF2/USB Data Logging:
+     - Added cmore_create_project (40290), cmore_save_protected_project (40292),
+       cmore_close_project (40363/57665), cmore_import_project_data (40297),
+       cmore_configure_panel_manager (40404), cmore_manage_plc_devices,
+       cmore_configure_panel_network (40409: General, Ethernet, CF1 EA-ECOM,
+       DNS, Web, FTP, Email, Remote Access), cmore_configure_passwords (40406),
+       cmore_configure_languages (40407), cmore_configure_clock_and_protection,
+       cmore_configure_data_logging & cmore_inspect_data_logging (Compact FLASH1
+       CF1 / Compact FLASH2 CF2 / USB), and cmore_configure_custom_keypad (40403).
+  4. [P0] Direct Win32 Object Creation (50001..50255), Multi-Tab VCL Readback,
+          Live Tag DB CRUD, Cross-Reference, Project Audit & Interactive Simulator:
+     - Upgraded cmore_place_objects_batch to direct Win32 creation commands
+       (50001..50255) + multi-tab Borland VCL configuration across all 51 EA7
+       objects (Line Trend Graph pens 1..16, Multi-State Text, Meters, Sliders,
+       PID Faceplate, Popup Window Frame, Call Recipe, visibility_tag, passwords).
+     - Added cmore_list_screens, cmore_manage_screen, cmore_list_screen_objects,
+       cmore_inspect_screen_objects, cmore_inspect_object_properties,
+       cmore_modify_screen_object, cmore_arrange_screen_objects (including 1px
+       arithmetic distribute), cmore_export_screen_images, cmore_manage_libraries,
+       cmore_manage_tags (list/add/edit/rename/delete/delete_unused),
+       cmore_get_project_diagnostics, cmore_inspect_cross_reference_and_flow,
+       cmore_audit_project, and interactive cmore_simulator_control on EA-Run.exe.
+     - Actionable EA7 ValueError guards on EA9-only inputs (QR, Alarm List, dead
+       stubs Print Screen/Call Ladder, Math event action, EventTagCombination,
+       symbolic/Micro800 protocols 2511/2501/113/415/413, portrait=True, EA9-*
+       models, .eap9 projects, and design-time lock/unlock/hide/show).
 
 --------------------------------------------------------------------------------
 VERSION 5.1 (2026-12-25) -- Closed-Loop Height, Bold/Zero-Fill & Win32 Speedup

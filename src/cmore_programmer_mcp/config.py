@@ -1,4 +1,4 @@
-"""Configuration and Windows 11 auto-discovery for C-more Programming Software Ver 2.78 SP2."""
+"""Configuration and Windows 11 auto-discovery for C-more Programming Software Ver 2.78 SP2 (EA7 Series)."""
 
 from __future__ import annotations
 
@@ -30,6 +30,8 @@ class CmoreInstallation(BaseModel):
     driver_dir: str | None = None
     device_ini: str | None = None
     protocol_format_ini: str | None = None
+    hmi_type_ini: str | None = None
+    ea_ini: str | None = None
     object_list_dir: str | None = None
     help_chm: str | None = None
     docs_pdf: str | None = None
@@ -157,28 +159,37 @@ def discover_cmore_installation(config: ServerConfig | None = None) -> CmoreInst
     inst = CmoreInstallation(process_elevated=is_process_elevated())
     notes: list[str] = []
 
-    candidate_dirs: list[Path] = []
+    explicit_dirs: list[Path] = []
     if cfg.ea_pgm_exe:
-        candidate_dirs.append(Path(cfg.ea_pgm_exe).parent)
+        explicit_dirs.append(Path(cfg.ea_pgm_exe).parent)
     if cfg.install_dir:
-        candidate_dirs.append(Path(cfg.install_dir))
+        explicit_dirs.append(Path(cfg.install_dir))
 
     pf86 = os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")
     pf = os.environ.get("ProgramFiles", r"C:\Program Files")
-    candidate_dirs.extend(
-        [
-            Path(pf86) / "AutomationDirect" / "C-more",
-            Path(pf) / "AutomationDirect" / "C-more",
-            Path(r"C:\AutomationDirect\C-more"),
-            Path(r"C:\C-more"),
-        ]
-    )
+    auto_dirs: list[Path] = [
+        Path(pf86) / "AutomationDirect" / "C-more",
+        Path(pf) / "AutomationDirect" / "C-more",
+        Path(r"C:\AutomationDirect\C-more"),
+        Path(r"C:\C-more"),
+    ]
 
     install_dir: Path | None = None
-    for cand in candidate_dirs:
+    for cand in explicit_dirs:
         if (cand / "EA-PGM.exe").is_file():
             install_dir = cand
             break
+
+    if install_dir is None:
+        for cand in auto_dirs:
+            exe_cand = cand / "EA-PGM.exe"
+            if exe_cand.is_file():
+                ver_cand = get_windows_file_version(exe_cand)
+                # Never mistake an EA9 Ver 6.x installation for EA7 Ver 2.78 SP2 during auto-discovery!
+                if ver_cand and ver_cand.startswith("6."):
+                    continue
+                install_dir = cand
+                break
 
     if install_dir:
         inst.install_dir = str(install_dir)
@@ -211,6 +222,11 @@ def discover_cmore_installation(config: ServerConfig | None = None) -> CmoreInst
                 inst.device_ini = str(drv_dir / "DEVICE.INI")
             if (drv_dir / "ProtocolFormat.ini").is_file():
                 inst.protocol_format_ini = str(drv_dir / "ProtocolFormat.ini")
+
+        if (install_dir / "HMIType.ini").is_file():
+            inst.hmi_type_ini = str(install_dir / "HMIType.ini")
+        if (install_dir / "EA_.ini").is_file():
+            inst.ea_ini = str(install_dir / "EA_.ini")
 
         obj_dir = install_dir / "ObjectList"
         if obj_dir.is_dir():
@@ -252,8 +268,9 @@ def discover_cmore_installation(config: ServerConfig | None = None) -> CmoreInst
 def list_cmore_projects(
     config: ServerConfig | None = None,
     extra_dirs: list[str] | None = None,
+    include_ea9_projects: bool = False,
 ) -> list[dict[str, Any]]:
-    """List C-more .eap project files across install Project/, VirtualStore, Documents, and extra_dirs."""
+    """List C-more .eap project files across install Project/, VirtualStore, Public/User Documents, and extra_dirs."""
     inst = discover_cmore_installation(config)
     search_dirs: list[tuple[str, Path]] = []
 
@@ -267,33 +284,48 @@ def list_cmore_projects(
     if inst.projects_dir:
         search_dirs.append(("program_files", Path(inst.projects_dir)))
 
+    pub = os.environ.get("PUBLIC", r"C:\Users\Public")
+    for pub_sub in (
+        Path(pub) / "Documents" / "AutomationDirect" / "C-more",
+        Path(pub) / "Documents" / "C-more",
+    ):
+        if pub_sub.is_dir():
+            search_dirs.append(("public_documents", pub_sub))
+
     docs = Path.home() / "Documents"
     if docs.is_dir():
+        for doc_sub in (docs / "AutomationDirect" / "C-more", docs / "C-more"):
+            if doc_sub.is_dir():
+                search_dirs.append(("user_cmore_documents", doc_sub))
         search_dirs.append(("documents", docs))
 
+    exts = ("*.eap", "*.eap9") if include_ea9_projects else ("*.eap",)
     seen: set[str] = set()
     results: list[dict[str, Any]] = []
     for source, root in search_dirs:
-        pattern = "*.eap" if source == "documents" else "**/*.eap"
-        try:
-            for fp in sorted(root.glob(pattern)):
-                if not fp.is_file():
-                    continue
-                key = str(fp.resolve()).lower()
-                if key in seen:
-                    continue
-                seen.add(key)
-                st = fp.stat()
-                results.append(
-                    {
-                        "name": fp.name,
-                        "path": str(fp),
-                        "source": source,
-                        "size_bytes": st.st_size,
-                        "modified_epoch": st.st_mtime,
-                        "is_sample": fp.name.lower().startswith("sample_"),
-                    }
-                )
-        except OSError:
-            continue
+        for ext in exts:
+            pattern = ext if source == "documents" else f"**/{ext}"
+            try:
+                for fp in sorted(root.glob(pattern)):
+                    if not fp.is_file():
+                        continue
+                    key = str(fp.resolve()).lower()
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    st = fp.stat()
+                    results.append(
+                        {
+                            "name": fp.name,
+                            "path": str(fp),
+                            "extension": fp.suffix.lower(),
+                            "series": "EA9" if fp.suffix.lower() == ".eap9" else "EA7",
+                            "source": source,
+                            "size_bytes": st.st_size,
+                            "modified_epoch": st.st_mtime,
+                            "is_sample": fp.name.lower().startswith("sample_"),
+                        }
+                    )
+            except OSError:
+                continue
     return results

@@ -204,6 +204,8 @@ function Find-CmoreSoftware {
     if ($instDir) {
         $companions["EA-Run.exe"]       = Test-Path (Join-Path $instDir "EA-Run.exe")
         $companions["EA-Recovery.exe"]  = Test-Path (Join-Path $instDir "EA-Recovery.exe")
+        $companions["HMIType.ini"]      = Test-Path (Join-Path $instDir "HMIType.ini")
+        $companions["EA_.ini"]          = Test-Path (Join-Path $instDir "EA_.ini")
         $companions["Driver\DEVICE.INI"]= Test-Path (Join-Path $instDir "Driver\DEVICE.INI")
     }
 
@@ -337,7 +339,7 @@ function New-WindowsShortcut {
 # ===========================================================================
 
 Clear-Host
-Write-Banner "C-more Programming Software Ver 2.78 SP2 MCP Server - Installer V5.1"
+Write-Banner "C-more Programming Software Ver 2.78 SP2 MCP Server - Installer V6.0"
 
 Write-Host ""
 Write-Host "  Welcome! This installer sets up everything needed for your AI" -ForegroundColor White
@@ -545,7 +547,7 @@ try {
 if ($SrcNorm.ToLower() -ne $DstNorm.ToLower()) {
     Write-Info "Copying MCP Server files to $TargetDir ..."
     foreach ($item in @(
-        "pyproject.toml", "README.md", "START_HERE.txt",
+        "pyproject.toml", "README.md", "CHANGELOG.md", "LICENSE", "START_HERE.txt",
         "INSTALL.bat", "install_windows.ps1", "start_server.bat", "start_http_bridge.ps1",
         "src", "configs", "scripts", "tests"
     )) {
@@ -577,7 +579,7 @@ try {
     if ($UseOfflineWheels) {
         & $VenvPython -m pip install --no-index --find-links (Join-Path $TargetDir "wheels") -e "."
     } else {
-        Write-Info "Installing cmore-programmer-mcp (mcp, pydantic, pillow, pywinauto, pywin32, comtypes)..."
+        Write-Info "Installing cmore-programmer-mcp (mcp, pydantic, pillow, xlrd, xlwt, pywinauto, pywin32, comtypes)..."
         & $VenvPython -m pip install --retries 5 --timeout 60 -e "."
     }
     if ($LASTEXITCODE -ne 0) { throw "pip install failed with exit code $LASTEXITCODE." }
@@ -648,7 +650,7 @@ if ($cmore.Found -and $cmore.ExePath) { $verifyArgs += @("--ea-pgm-exe", $cmore.
 if ($TargetPanelIp -ne "") { $verifyArgs += @("--panel-ip", $TargetPanelIp) }
 if ($TargetPlcIp -ne "")   { $verifyArgs += @("--plc-ip", $TargetPlcIp) }
 
-Write-Info "Running live MCP stdio handshake (41 tools / 4 resources / 3 prompts) & system verification..."
+Write-Info "Running live MCP stdio handshake (91 tools / 4 resources / 3 prompts) & system verification..."
 & $VenvPython @verifyArgs
 $VerifyExit = $LASTEXITCODE
 

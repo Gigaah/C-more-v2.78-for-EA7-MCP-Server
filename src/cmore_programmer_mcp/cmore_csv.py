@@ -6,11 +6,11 @@ Verified against EA-PGM.exe Ver 2.78 SP2 actual CSV export format:
 
 Also provides:
   - Do-more Designer Element Documentation CSV -> C-more Tag Name Database CSV bridge
-    (supports Do-more Ethernet 2510, Do-more Serial 2500, and Modbus TCP 211)
+    (supports Do-more Ethernet 2510, Do-more Serial 2500, and Modbus TCP 211; rejects EA9-only 2511/2501 with guidance)
+  - Case-insensitive & PLC alias DataType normalization ('FLOAT_PT_32', 'REAL', 'BOOL', 'DINT', 'STRING')
   - Message Database CSV parser/generator
-  - Event Manager Database CSV parser/generator
-  - Recipe Sheet CSV parser/generator
-  - Grid-aligned HMI Screen Layout Blueprint generator for EA7 panels (320x240 .. 1024x768)
+  - Event Manager Database CSV generator with ergonomic aliases
+  - Grid-aligned HMI Screen Layout Blueprint generator for all 12 EA7 panels (Landscape 320x240 .. 1024x768)
 """
 
 from __future__ import annotations
@@ -28,6 +28,9 @@ from .knowledge import (
     CMORE_PANEL_MODELS,
     CMORE_PROTOCOLS,
     DOMORE_BLOCK_TO_CMORE_TYPE,
+    EA9_ONLY_PROTOCOLS,
+    normalize_cmore_data_type,
+    resolve_hmi_object_type,
 )
 
 # Exact 9-column header verified from C-more Ver 2.78 SP2 Export Tag Name Database
@@ -177,8 +180,56 @@ class TagValidationResult:
 # =============================================================================
 
 
+def _coerce_tag_record(item: CmoreTagRecord | dict[str, Any]) -> CmoreTagRecord:
+    if isinstance(item, CmoreTagRecord):
+        norm_dt = normalize_cmore_data_type(item.data_type)
+        if norm_dt == item.data_type:
+            return item
+        return CmoreTagRecord(
+            protocol_id=item.protocol_id,
+            device_name=item.device_name,
+            tag_name=item.tag_name,
+            data_type=norm_dt,
+            data_count=item.data_count,
+            retentive=item.retentive,
+            address=item.address,
+            array_start=item.array_start,
+            array_end=item.array_end,
+        )
+    proto = int(item.get("protocol_id", item.get("ProtocolID", 0)) or 0)
+    dev = str(
+        item.get(
+            "device_name",
+            item.get("DeviceName", "<INTERNAL>" if proto == 0 else "DEV001"),
+        )
+    )
+    tname = str(item.get("tag_name", item.get("TagName", item.get("name", ""))))
+    dtype = normalize_cmore_data_type(
+        item.get("data_type", item.get("DataType", item.get("type", "Discrete")))
+    )
+    default_cnt = int(CMORE_DATA_TYPES.get(dtype, {}).get("default_count", 1))
+    raw_cnt = item.get("data_count", item.get("DataCount"))
+    dcnt = int(raw_cnt) if raw_cnt is not None else default_cnt
+    ret = int(bool(item.get("retentive", item.get("Retentive", 0))))
+    addr = str(item.get("address", item.get("Address", "")))
+    arr_s = int(item.get("array_start", item.get("ArrayStart", 0)) or 0)
+    arr_e = int(item.get("array_end", item.get("ArrayEnd", 0)) or 0)
+    return CmoreTagRecord(
+        protocol_id=proto,
+        device_name=dev,
+        tag_name=tname,
+        data_type=dtype,
+        data_count=dcnt,
+        retentive=ret,
+        address=addr,
+        array_start=arr_s,
+        array_end=arr_e,
+    )
+
+
 def _format_cmore_tag_row(rec: CmoreTagRecord) -> str:
     """Format a tag record matching C-more v2.78 SP2's exact quoting style."""
+
     def _q(val: str) -> str:
         return '"' + val.replace('"', '""') + '"'
 
@@ -202,17 +253,7 @@ def generate_tag_csv(
     """Generate a C-more v2.78 SP2 Tag Name Database CSV string (and optionally write to disk)."""
     lines = [",".join(f'"{h}"' for h in TAG_CSV_HEADERS)]
     for item in tags:
-        rec = item if isinstance(item, CmoreTagRecord) else CmoreTagRecord(
-            protocol_id=int(item.get("protocol_id", item.get("ProtocolID", 0))),
-            device_name=str(item.get("device_name", item.get("DeviceName", "<INTERNAL>"))),
-            tag_name=str(item.get("tag_name", item.get("TagName", ""))),
-            data_type=str(item.get("data_type", item.get("DataType", "Discrete"))),
-            data_count=int(item.get("data_count", item.get("DataCount", 1))),
-            retentive=int(item.get("retentive", item.get("Retentive", 0))),
-            address=str(item.get("address", item.get("Address", ""))),
-            array_start=int(item.get("array_start", item.get("ArrayStart", 0))),
-            array_end=int(item.get("array_end", item.get("ArrayEnd", 0))),
-        )
+        rec = _coerce_tag_record(item)
         lines.append(_format_cmore_tag_row(rec))
 
     content = "\r\n".join(lines) + "\r\n"
@@ -239,7 +280,6 @@ def parse_tag_csv(csv_text_or_path: str | Path) -> list[CmoreTagRecord]:
     for row in reader:
         if not row:
             continue
-        # Normalize keys stripping whitespace/BOM
         norm = {(k or "").strip(): (v or "").strip() for k, v in row.items()}
         tag_name = norm.get("TagName", "")
         if not tag_name:
@@ -249,7 +289,7 @@ def parse_tag_csv(csv_text_or_path: str | Path) -> list[CmoreTagRecord]:
                 protocol_id=int(norm.get("ProtocolID") or 0),
                 device_name=norm.get("DeviceName") or "<INTERNAL>",
                 tag_name=tag_name,
-                data_type=norm.get("DataType") or "Discrete",
+                data_type=normalize_cmore_data_type(norm.get("DataType") or "Discrete"),
                 data_count=int(norm.get("DataCount") or 1),
                 retentive=int(norm.get("Retentive") or 0),
                 address=norm.get("Address") or "",
@@ -266,17 +306,7 @@ def validate_tags(tags: list[CmoreTagRecord | dict[str, Any]]) -> TagValidationR
     seen_names: set[str] = set()
 
     for idx, item in enumerate(tags, start=1):
-        rec = item if isinstance(item, CmoreTagRecord) else CmoreTagRecord(
-            protocol_id=int(item.get("protocol_id", item.get("ProtocolID", 0))),
-            device_name=str(item.get("device_name", item.get("DeviceName", "<INTERNAL>"))),
-            tag_name=str(item.get("tag_name", item.get("TagName", ""))),
-            data_type=str(item.get("data_type", item.get("DataType", "Discrete"))),
-            data_count=int(item.get("data_count", item.get("DataCount", 1))),
-            retentive=int(item.get("retentive", item.get("Retentive", 0))),
-            address=str(item.get("address", item.get("Address", ""))),
-            array_start=int(item.get("array_start", item.get("ArrayStart", 0))),
-            array_end=int(item.get("array_end", item.get("ArrayEnd", 0))),
-        )
+        rec = _coerce_tag_record(item)
 
         if not rec.tag_name.strip():
             res.errors.append(f"Row {idx}: TagName is empty.")
@@ -314,6 +344,8 @@ def validate_tags(tags: list[CmoreTagRecord | dict[str, Any]]) -> TagValidationR
                     f"Row {idx} ({rec.tag_name!r}): ProtocolID=0 normally uses DeviceName='<INTERNAL>'."
                 )
         else:
+            if rec.protocol_id in EA9_ONLY_PROTOCOLS:
+                res.errors.append(f"Row {idx} ({rec.tag_name!r}): {EA9_ONLY_PROTOCOLS[rec.protocol_id]}")
             if not rec.device_name or rec.device_name == "<INTERNAL>":
                 res.errors.append(
                     f"Row {idx} ({rec.tag_name!r}): External ProtocolID={rec.protocol_id} requires a PLC DeviceName (e.g. 'DEV001')."
@@ -322,7 +354,7 @@ def validate_tags(tags: list[CmoreTagRecord | dict[str, Any]]) -> TagValidationR
                 res.errors.append(
                     f"Row {idx} ({rec.tag_name!r}): External PLC tag requires a non-empty Address."
                 )
-            if rec.protocol_id not in CMORE_PROTOCOLS:
+            if rec.protocol_id not in CMORE_PROTOCOLS and rec.protocol_id not in EA9_ONLY_PROTOCOLS:
                 res.warnings.append(
                     f"Row {idx} ({rec.tag_name!r}): ProtocolID={rec.protocol_id} is not in built-in catalog; verify Driver\\DEVICE.INI."
                 )
@@ -349,14 +381,12 @@ def infer_cmore_type_from_domore_element(element: str) -> tuple[str, int]:
         return ("Unsigned_int_16", 1)
     prefix, _num, cast, field_name = m.groups()
 
-    # Structure fields like T0.Acc, T0.Done, CT0.Done
     if field_name:
         if field_name in {"DONE", "ENABLED", "RESET", "UP", "DOWN", "ZERO", "INRANGE"}:
             return ("Discrete", 1)
         if field_name in {"ACC", "PRESET", "TIME"}:
             return ("Signed_int_32", 1)
 
-    # Explicit cast overrides
     if cast:
         c_up = cast.upper()
         if c_up.startswith("R"):
@@ -404,11 +434,12 @@ def convert_domore_doc_csv_to_cmore_tags(
 ) -> dict[str, Any]:
     """Convert a Do-more Designer Element Doc CSV or *_EXPORT_CMORE.csv into a C-more v2.78 SP2 Tag CSV.
 
-    Handles both:
-      1. Do-more Element Documentation CSV: Element, Nickname, Extra Info, Description
-      2. Do-more native C-more Export CSV (*_EXPORT_CMORE.csv) containing '// SCHEMA-NAME' /
-         '// PUBLIC-FIELD-NAME' struct schema blocks and '//' comment lines.
+    Supports Do-more Built-in Memory Ethernet (`2510`), Do-more Serial (`2500`), and Modbus TCP (`211`).
+    Raises a clear `ValueError` if an EA9-only symbolic protocol (`2511`/`2501`) is requested.
     """
+    if int(protocol_id) in EA9_ONLY_PROTOCOLS:
+        raise ValueError(EA9_ONLY_PROTOCOLS[int(protocol_id)])
+
     if isinstance(domore_csv_text_or_path, Path) or (
         isinstance(domore_csv_text_or_path, str)
         and "\n" not in domore_csv_text_or_path
@@ -426,12 +457,11 @@ def convert_domore_doc_csv_to_cmore_tags(
     in_schema_block = False
     schema_fields_remaining = 0
 
-    for idx, row in enumerate(rows):
+    for row in rows:
         if not row or not row[0].strip():
             continue
         col0 = row[0].strip()
 
-        # Skip '//' comment & schema directive lines from Do-more *_EXPORT_CMORE.csv
         if col0.startswith("//"):
             upper_c0 = col0.upper()
             if "SCHEMA-NAME" in upper_c0 or "PUBLIC-FIELD-NAME" in upper_c0:
@@ -442,7 +472,6 @@ def convert_domore_doc_csv_to_cmore_tags(
             skipped_schema_rows += 1
             continue
 
-        # Skip struct schema definition header + its N public field rows
         if schema_fields_remaining > 0:
             schema_fields_remaining -= 1
             skipped_schema_rows += 1
@@ -451,26 +480,28 @@ def convert_domore_doc_csv_to_cmore_tags(
         col1 = row[1].strip() if len(row) > 1 else ""
         if (
             in_schema_block
-            and (col0.upper() in _DOMORE_SCHEMA_TYPES or (col1.isdigit() and not _DOMORE_ADDR_RE.match(col0)))
+            and col1.isdigit()
+            and (col0.upper() in _DOMORE_SCHEMA_TYPES or not _DOMORE_ADDR_RE.match(col0))
         ):
-            if col1.isdigit():
-                schema_fields_remaining = int(col1)
+            schema_fields_remaining = int(col1)
             skipped_schema_rows += 1
             continue
 
-        # Support both (Element, Nickname) and Do-more // NICKNAMES (Nickname, Element)
         col0_is_addr = bool(_DOMORE_ADDR_RE.match(col0))
         col1_is_addr = bool(_DOMORE_ADDR_RE.match(col1))
 
-        # If still in a schema block and neither col0 nor col1 is a Do-more address, skip it
         if in_schema_block and not col0_is_addr and not col1_is_addr:
             skipped_schema_rows += 1
             continue
         in_schema_block = False
 
-        # Skip standard CSV header row if present
         if col0.lower() in {"element", "address", "name", "nickname"} and col1.lower() in {
-            "nickname", "element", "address", "extra info", "type", ""
+            "nickname",
+            "element",
+            "address",
+            "extra info",
+            "type",
+            "",
         }:
             skipped_schema_rows += 1
             continue
@@ -485,7 +516,6 @@ def convert_domore_doc_csv_to_cmore_tags(
             continue
 
         tag_name = nickname or elem
-        # Ensure unique tag name
         base_name = tag_name
         suffix = 1
         while tag_name.lower() in used_names:
@@ -496,7 +526,7 @@ def convert_domore_doc_csv_to_cmore_tags(
         dtype, dcount = infer_cmore_type_from_domore_element(elem)
         tags.append(
             CmoreTagRecord(
-                protocol_id=protocol_id,
+                protocol_id=int(protocol_id),
                 device_name=device_name,
                 tag_name=tag_name,
                 data_type=dtype,
@@ -512,7 +542,7 @@ def convert_domore_doc_csv_to_cmore_tags(
     csv_text = generate_tag_csv(tags, output_path=output_csv_path)
     return {
         "ok": validation.valid,
-        "protocol_id": protocol_id,
+        "protocol_id": int(protocol_id),
         "device_name": device_name,
         "converted_count": len(tags),
         "skipped_count": len(skipped),
@@ -535,13 +565,7 @@ def generate_message_csv(
     *,
     warnings_out: list[str] | None = None,
 ) -> str:
-    """Generate a C-more Message Database CSV.
-
-    Accepts dict keys:
-      - message_number / MessageNumber / number / num / id
-      - message_text / MessageText / text / Text / message / Message
-      - text_color / TextColor, back_color / BackColor, font / Font, font_size / FontSize, bold / Bold
-    """
+    """Generate a C-more Message Database CSV."""
     buf = io.StringIO()
     writer = csv.writer(buf, quoting=csv.QUOTE_NONNUMERIC, lineterminator="\r\n")
     writer.writerow(MESSAGE_CSV_HEADERS)
@@ -581,15 +605,17 @@ def generate_message_csv(
                 font_size=int(item.get("font_size", item.get("FontSize", 12))),
                 bold=int(item.get("bold", item.get("Bold", 0))),
             )
-        writer.writerow([
-            rec.message_number,
-            rec.message_text,
-            rec.text_color,
-            rec.back_color,
-            rec.font,
-            rec.font_size,
-            rec.bold,
-        ])
+        writer.writerow(
+            [
+                rec.message_number,
+                rec.message_text,
+                rec.text_color,
+                rec.back_color,
+                rec.font,
+                rec.font_size,
+                rec.bold,
+            ]
+        )
     content = buf.getvalue()
     if output_path is not None:
         out = Path(output_path)
@@ -642,31 +668,62 @@ def generate_event_csv(
     buf = io.StringIO()
     writer = csv.writer(buf, quoting=csv.QUOTE_NONNUMERIC, lineterminator="\r\n")
     writer.writerow(EVENT_CSV_HEADERS)
-    for item in events:
-        rec = item if isinstance(item, CmoreEventRecord) else CmoreEventRecord(
-            event_name=str(item.get("event_name", item.get("EventName", ""))),
-            trigger_type=str(item.get("trigger_type", item.get("TriggerType", "Tag"))),
-            tag_name=str(item.get("tag_name", item.get("TagName", ""))),
-            condition=str(item.get("condition", item.get("Condition", "=="))),
-            value=str(item.get("value", item.get("Value", "1"))),
-            action_type=str(item.get("action_type", item.get("ActionType", "Alarm"))),
-            action_target=str(item.get("action_target", item.get("ActionTarget", ""))),
-            message_number=int(item.get("message_number", item.get("MessageNumber", 0))),
-            alarm_enabled=int(item.get("alarm_enabled", item.get("AlarmEnabled", 1))),
-            log_enabled=int(item.get("log_enabled", item.get("LogEnabled", 1))),
+    for idx, item in enumerate(events, start=1):
+        if isinstance(item, CmoreEventRecord):
+            rec = item
+        else:
+            ev_name = str(
+                item.get("event_name", item.get("EventName", item.get("name", f"Event_{idx}")))
+            )
+            trig_type = str(item.get("trigger_type", item.get("TriggerType", "Tag")))
+            t_name = str(
+                item.get(
+                    "tag_name",
+                    item.get("TagName", item.get("trigger_tag", item.get("tag", ""))),
+                )
+            )
+            if trig_type.strip().lower() == "tag" and not t_name.strip():
+                raise ValueError(
+                    f"Event[{idx}] ({ev_name!r}) requires a non-empty 'tag_name' (or alias 'trigger_tag'/'tag')."
+                )
+            act_target = str(
+                item.get(
+                    "action_target",
+                    item.get(
+                        "ActionTarget",
+                        item.get(
+                            "alarm_message",
+                            item.get("alarm_text", item.get("message", item.get("text", ""))),
+                        ),
+                    ),
+                )
+            )
+            rec = CmoreEventRecord(
+                event_name=ev_name,
+                trigger_type=trig_type,
+                tag_name=t_name,
+                condition=str(item.get("condition", item.get("Condition", "=="))),
+                value=str(item.get("value", item.get("Value", "1"))),
+                action_type=str(item.get("action_type", item.get("ActionType", "Alarm"))),
+                action_target=act_target,
+                message_number=int(item.get("message_number", item.get("MessageNumber", 0)) or 0),
+                alarm_enabled=int(item.get("alarm_enabled", item.get("AlarmEnabled", 1))),
+                log_enabled=int(item.get("log_enabled", item.get("LogEnabled", 1))),
+            )
+        writer.writerow(
+            [
+                rec.event_name,
+                rec.trigger_type,
+                rec.tag_name,
+                rec.condition,
+                rec.value,
+                rec.action_type,
+                rec.action_target,
+                rec.message_number,
+                rec.alarm_enabled,
+                rec.log_enabled,
+            ]
         )
-        writer.writerow([
-            rec.event_name,
-            rec.trigger_type,
-            rec.tag_name,
-            rec.condition,
-            rec.value,
-            rec.action_type,
-            rec.action_target,
-            rec.message_number,
-            rec.alarm_enabled,
-            rec.log_enabled,
-        ])
     content = buf.getvalue()
     if output_path is not None:
         out = Path(output_path)
@@ -685,6 +742,7 @@ def generate_screen_layout_plan(
     screen_name: str,
     objects: list[dict[str, Any]],
     *,
+    portrait: bool = False,
     header_height: int = 44,
     footer_height: int = 52,
     margin: int = 12,
@@ -692,10 +750,16 @@ def generate_screen_layout_plan(
     grid_snap: int = 4,
 ) -> dict[str, Any]:
     """Compute a clean, non-overlapping grid-aligned HMI layout for any C-more EA7 panel."""
-    spec = CMORE_PANEL_MODELS.get(panel_model.upper())
+    norm_model = panel_model.strip().upper()
+    spec = CMORE_PANEL_MODELS.get(norm_model)
     if not spec:
         raise ValueError(
-            f"Unknown panel_model {panel_model!r}. Valid models: {', '.join(CMORE_PANEL_MODELS)}."
+            f"Unknown EA7 panel_model {panel_model!r}. Valid models: {', '.join(CMORE_PANEL_MODELS)}."
+        )
+    if portrait:
+        raise ValueError(
+            f"C-more EA7 panels ({norm_model}) are Landscape-only in C-more Ver 2.78 SP2 "
+            f"(portrait=True is only supported on EA9 panels in C-more Ver 6.8)."
         )
     w, h = int(spec["width"]), int(spec["height"])
 
@@ -715,10 +779,14 @@ def generate_screen_layout_plan(
     row_height = 0
 
     for idx, obj in enumerate(objects):
-        obj_type = str(obj.get("object_type", "Pushbutton"))
+        raw_type = obj.get("object_type", obj.get("type", "Pushbutton"))
+        try:
+            obj_type = resolve_hmi_object_type(raw_type)
+        except ValueError:
+            obj_type = str(raw_type)
         defaults = CMORE_HMI_OBJECTS.get(obj_type, {"default_w": 100, "default_h": 50, "category": "Custom"})
-        ow = _snap(int(obj.get("width", defaults["default_w"])))
-        oh = _snap(int(obj.get("height", defaults["default_h"])))
+        ow = _snap(int(obj.get("width", obj.get("w", defaults["default_w"]))))
+        oh = _snap(int(obj.get("height", obj.get("h", defaults["default_h"]))))
 
         if cursor_x + ow > work_right and cursor_x > work_left:
             cursor_x = work_left
@@ -729,7 +797,7 @@ def generate_screen_layout_plan(
             "index": idx,
             "object_type": obj_type,
             "label": str(obj.get("label", f"{obj_type}_{idx + 1}")),
-            "tag_name": str(obj.get("tag_name", "")),
+            "tag_name": str(obj.get("tag_name", obj.get("tag", ""))),
             "x": cursor_x,
             "y": cursor_y,
             "width": ow,
@@ -747,7 +815,8 @@ def generate_screen_layout_plan(
         row_height = max(row_height, oh)
 
     return {
-        "panel_model": panel_model.upper(),
+        "panel_model": norm_model,
+        "orientation": "Landscape",
         "resolution": {"width": w, "height": h},
         "screen_name": screen_name,
         "header_rect": {"x": 0, "y": 0, "width": w, "height": header_height},

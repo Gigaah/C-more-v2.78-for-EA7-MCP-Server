@@ -56,6 +56,7 @@ def test_single_file_cmd_bundle_integrity(tmp_path: Path) -> None:
     import build_installer_bundle as bib
 
     out = bib.build_all(repo_root, dist_dir=tmp_path)
+    assert out["version"] == "V6.0"
     cmd_path = Path(out["single_file_installer"]["path"])
     notes_path = Path(out["revision_notes_and_hashes_file"])
 
@@ -80,8 +81,11 @@ def test_single_file_cmd_bundle_integrity(tmp_path: Path) -> None:
         names = set(zf.namelist())
         assert "INSTALL.bat" in names
         assert "START_HERE.txt" in names
+        assert "CHANGELOG.md" in names
+        assert "LICENSE" in names
         assert "scripts/SmartInstaller.ps1" in names
         assert "src/cmore_programmer_mcp/server.py" in names
+        assert "src/cmore_programmer_mcp/cmore_xls_recipe.py" in names
 
     # Verify revision notes contain exact SHA-256 hashes and are pure ASCII + CRLF
     notes_bytes = notes_path.read_bytes()

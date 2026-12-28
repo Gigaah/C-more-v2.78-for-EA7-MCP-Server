@@ -24,7 +24,7 @@ from mcp.client.stdio import stdio_client
 from .config import ServerConfig, discover_cmore_installation, is_process_elevated
 
 AUTOMATIONDIRECT_CMORE_URL = "https://www.automationdirect.com/c-more/software"
-EXPECTED_TOOL_COUNT = 41
+EXPECTED_TOOL_COUNT = 91
 EXPECTED_RESOURCE_COUNT = 4
 EXPECTED_PROMPT_COUNT = 3
 
@@ -46,7 +46,7 @@ def evaluate_windows_version(
             "build": None,
             "is_windows_11": False,
             "message": (
-                f"Running on {sys_name} (non-Windows). Offline CSV/tag/layout tools work here, "
+                f"Running on {sys_name} (non-Windows). Offline CSV/XLS/Recipe/tag/layout tools work here, "
                 "while C-more EA-PGM.exe UI automation requires Windows 11."
             ),
         }
@@ -136,11 +136,13 @@ def evaluate_cmore_version(
 
 
 def check_python_dependencies() -> dict[str, Any]:
-    """Verify all required Python and Windows 11 UIA packages import cleanly."""
+    """Verify all required Python, BIFF8 XLS, and Windows 11 UIA packages import cleanly."""
     required = [
         ("mcp", "mcp.server.fastmcp"),
         ("pydantic", "pydantic"),
         ("pillow", "PIL.Image"),
+        ("xlrd", "xlrd"),
+        ("xlwt", "xlwt"),
         ("cmore_programmer_mcp", "cmore_programmer_mcp.server"),
     ]
     if sys.platform == "win32":
@@ -264,7 +266,7 @@ async def _run_mcp_stdio_selftest_async(timeout_seconds: float = 20.0) -> dict[s
                         f"Live MCP stdio handshake PASSED: {tool_count} tools, "
                         f"{res_count} resources, {prompt_count} prompts verified."
                         if ok
-                        else f"MCP self-test mismatch: tools={tool_count}, resources={res_count}, prompts={prompt_count}."
+                        else f"MCP self-test mismatch: tools={tool_count} (expected {EXPECTED_TOOL_COUNT}), resources={res_count}, prompts={prompt_count}."
                     ),
                 }
 
@@ -354,6 +356,8 @@ def run_full_verification(
     companions = {
         "EA-Run.exe (Simulator)": install.ea_run_exe,
         "EA-Recovery.exe": install.ea_recovery_exe,
+        "HMIType.ini": install.hmi_type_ini,
+        "EA_.ini": install.ea_ini,
         "Driver\\DEVICE.INI": install.device_ini,
         "Projects Dir": install.projects_dir,
         "VirtualStore Projects": install.virtualstore_projects_dir,
@@ -365,7 +369,7 @@ def run_full_verification(
             "status": "pass" if install.ea_run_exe and install.device_ini else "warn",
             "found": found,
             "missing": [k for k, v in companions.items() if not v],
-            "message": f"Found {len(found)}/{len(companions)} C-more companion tools/folders.",
+            "message": f"Found {len(found)}/{len(companions)} C-more Ver 2.78 SP2 companion tools/INIs.",
         }
     )
 
@@ -401,7 +405,7 @@ def run_full_verification(
 
 
 def _print_scorecard(report: dict[str, Any]) -> None:
-    print("\n=== C-more Ver 2.78 SP2 MCP Readiness Scorecard ===")
+    print("\n=== C-more Ver 2.78 SP2 (EA7) MCP Readiness Scorecard ===")
     for chk in report["checks"]:
         tag = {"pass": "[PASS]", "warn": "[WARN]", "fail": "[FAIL]"}.get(chk["status"], "[INFO]")
         print(f"  {tag:6s} {chk['name']:22s} : {chk['message']}")
@@ -412,11 +416,12 @@ def _print_scorecard(report: dict[str, Any]) -> None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Verify C-more Ver 2.78 SP2 MCP Server installation.")
     parser.add_argument("--ea-pgm-exe", default=None, help="Explicit path to EA-PGM.exe")
-    parser.add_argument("--panel-ip", default=None, help="Default C-more HMI panel IP")
+    parser.add_argument("--panel-ip", default=None, help="Default C-more EA7 HMI panel IP")
     parser.add_argument("--plc-ip", default=None, help="Default BRX/Do-more PLC IP")
     parser.add_argument("--skip-selftest", action="store_true", help="Skip live stdio handshake test")
     parser.add_argument("--json-out", default=None, help="Write JSON scorecard report to this file")
     parser.add_argument("--merge-client-config", default=None, help="Merge MCP config into JSON file")
+    parser.add_argument("--server-name", default="cmore-programmer", help="MCP server key name")
     parser.add_argument("--python-exe", default=sys.executable, help="Python executable for stdio entry")
     parser.add_argument("--http-url", default=None, help="Configure Streamable HTTP URL instead of stdio")
     args = parser.parse_args(argv)
@@ -440,7 +445,7 @@ def main(argv: list[str] | None = None) -> int:
                 "args": ["-m", "cmore_programmer_mcp.server"],
                 "env": env,
             }
-        res = merge_mcp_client_config(args.merge_client_config, entry=entry)
+        res = merge_mcp_client_config(args.merge_client_config, server_name=args.server_name, entry=entry)
         print(json.dumps(res, indent=2))
         return 0
 

@@ -16,7 +16,7 @@ build/
 .coverage
 htmlcov/
 
-# Local installer runtime logs / reports (keep dist/ V5.1 release artifacts tracked!)
+# Local installer runtime logs / reports (keep dist/ V6.0 release artifacts tracked!)
 install_log.txt
 install_report.json
 *.bak
